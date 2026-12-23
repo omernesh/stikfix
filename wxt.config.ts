@@ -13,7 +13,7 @@ export default defineConfig({
   manifest: ({ browser }) => ({
     name: 'stikfix',
     description: 'Pin sticky notes on any page — your AI reads them.',
-    version: '1.7.1',
+    // No `version` here: WXT takes it from package.json, the single source.
     icons: {
       16: '/icon/16.png',
       32: '/icon/32.png',
