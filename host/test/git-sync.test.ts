@@ -47,6 +47,24 @@ function makeFake(
   return { fn, calls };
 }
 
+/** Answers for a repo at `root` whose branch has an upstream and nothing unpushed but the note. */
+function repoAnswers(root: string, args: string[]): { stdout: string } {
+  const answer: Record<string, string> = {
+    '--is-inside-work-tree': 'true', '--show-toplevel': root, '--show-prefix': 'notes/',
+    HEAD: 'headsha', '--verify': 'basesha',
+  };
+  if (args[0] === 'rev-parse') return { stdout: answer[args[1]] ?? '' };
+  if (args[0] === 'symbolic-ref') return { stdout: 'refs/heads/main' };
+  if (args[0] === 'for-each-ref') {
+    return { stdout: ['origin', 'refs/remotes/origin/main', 'refs/remotes/origin/main', 'refs/heads/main'].join('\0') };
+  }
+  if (args[0] === 'merge-base') return { stdout: 'basesha' };
+  return { stdout: '' };
+}
+
+const WRITES = ['add', 'commit', 'push', 'fetch', 'commit-tree', 'update-ref'];
+const writes = (calls: RecordedCall[]) => calls.filter((c) => WRITES.includes(c.args[0]));
+
 /** A git error as promisified execFile would reject: carries code/stdout/stderr. */
 function gitError(fields: { code?: number; stdout?: string; stderr?: string; message?: string }): Error {
   const err = new Error(fields.message ?? 'git failed') as Error & {
@@ -69,22 +87,17 @@ describe('git-sync', () => {
   test('(a) successful sync issues add → commit → push with correct args', async () => {
     const root = '/repo/a';
     const notesDir = '/repo/a/notes';
-    const { fn, calls } = makeFake((sub) => {
-      if (sub === 'rev-parse') return { stdout: 'true\n' };
-      return { stdout: '' };
-    });
+    const { fn, calls } = makeFake((_sub, args) => repoAnswers(root, args));
 
     await gitSyncNote({ root, notesDir, serial: 7, execFileFn: fn });
 
-    // rev-parse (isGitRepo) then add, commit, push — 4 calls, all cwd=root, all `git`.
-    assert.equal(calls.length, 4);
     assert.ok(calls.every((c) => c.file === 'git'));
-    assert.ok(calls.every((c) => c.cwd === root));
-
     assert.deepEqual(calls[0].args, ['rev-parse', '--is-inside-work-tree']);
-    assert.deepEqual(calls[1].args, ['add', '--', notesDir]);
-    assert.deepEqual(calls[2].args, ['commit', '-m', 'stikfix: note 0007', '--', notesDir]);
-    assert.deepEqual(calls[3].args, ['push']);
+    assert.deepEqual(writes(calls).map((c) => c.args), [
+      ['add', '--', notesDir],
+      ['commit', '-m', 'stikfix: note 0007', '--', notesDir],
+      ['push', 'origin', 'headsha:refs/heads/main'],
+    ]);
 
     const status = getLastGitSyncStatus();
     assert.ok(status);
@@ -144,12 +157,11 @@ describe('git-sync', () => {
   test('(d) push failure records failure status but does not throw', async () => {
     const root = '/repo/d';
     const notesDir = '/repo/d/notes';
-    const { fn, calls } = makeFake((sub) => {
-      if (sub === 'rev-parse') return { stdout: 'true' };
+    const { fn, calls } = makeFake((sub, args) => {
       if (sub === 'push') {
-        throw gitError({ code: 1, stderr: 'fatal: no upstream configured for branch' });
+        throw gitError({ code: 1, stderr: 'fatal: could not read from remote' });
       }
-      return { stdout: '' };
+      return repoAnswers(root, args);
     });
 
     // Must resolve (not reject) even though push failed.
@@ -158,13 +170,13 @@ describe('git-sync', () => {
     );
 
     // The commit still happened (local + safe); push was attempted.
-    assert.deepEqual(calls.map((c) => c.args[0]), ['rev-parse', 'add', 'commit', 'push']);
+    assert.deepEqual(writes(calls).map((c) => c.args[0]), ['add', 'commit', 'push']);
 
     const status = getLastGitSyncStatus();
     assert.ok(status);
     assert.equal(status.ok, false);
     assert.ok(
-      status.error && status.error.includes('no upstream'),
+      status.error && status.error.includes('could not read'),
       `expected push error recorded, got: ${status.error}`,
     );
   });
@@ -174,19 +186,33 @@ describe('git-sync', () => {
     const rootA = '/repo/e-a';
     const rootB = '/repo/e-b';
     // 5ms delay per op so unserialized calls WOULD interleave.
-    const { fn, calls } = makeFake((sub) => {
-      if (sub === 'rev-parse') return { stdout: 'true' };
-      return { stdout: '' };
-    }, 5);
+    const { fn, calls } = makeFake((_sub, args, cwd) => repoAnswers(cwd.replace(/\/notes$/, ''), args), 5);
 
     // Fire both WITHOUT awaiting the first.
     const p1 = gitSyncNote({ root: rootA, notesDir: `${rootA}/notes`, serial: 1, execFileFn: fn });
     const p2 = gitSyncNote({ root: rootB, notesDir: `${rootB}/notes`, serial: 2, execFileFn: fn });
     await Promise.all([p1, p2]);
 
-    // All of call A's 4 ops must complete before any of call B's ops begin.
-    const cwds = calls.map((c) => c.cwd);
-    assert.deepEqual(cwds, [rootA, rootA, rootA, rootA, rootB, rootB, rootB, rootB]);
+    // All of call A's writes must complete before any of call B's begin.
+    assert.deepEqual(
+      writes(calls).map((c) => [c.args[0], c.cwd]),
+      [rootA, rootB].flatMap((root) => ['add', 'commit', 'push'].map((op) => [op, root])),
+    );
+  });
+
+  // -------------------------------------------------------------------------
+  test('only pushing and fetching have a time limit (a killed commit leaves index.lock)', async () => {
+    const limited: string[] = [];
+    const unlimited: string[] = [];
+    await gitSyncNote({
+      root: '/repo/f', notesDir: '/repo/f/notes', serial: 1,
+      execFileFn: async (_file, args, options) => {
+        (options.timeout ? limited : unlimited).push(args[0]);
+        return { stderr: '', ...repoAnswers('/repo/f', [...args]) };
+      },
+    });
+    assert.deepEqual(limited, ['push']);
+    assert.ok(unlimited.includes('add') && unlimited.includes('commit'));
   });
 
   // -------------------------------------------------------------------------

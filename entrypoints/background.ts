@@ -33,7 +33,7 @@ import type {
   MsgGetScreenshot,
   MsgListRecentResponse,
 } from '../lib/types.js';
-import { basenameOf, rootFromNotesDir } from '../lib/path-utils.js';
+import { basenameOf, isFolderValue, rootFromNotesDir } from '../lib/path-utils.js';
 import {
   sfxRegistry,
   sfxTokens,
@@ -41,9 +41,11 @@ import {
   sfxPrefs,
   sfxRecent,
   loadStorageState,
+  loadGitSync,
 } from '../lib/storage.js';
+import { gitSyncEnabled } from '../lib/git-sync-prefs.js';
 import { discoverHosts, probePort } from '../lib/discovery.js';
-import { resolveRoute, reconcileRegistry } from '../lib/routing.js';
+import { resolveRoute, reconcileRegistry, withRegistryNames } from '../lib/routing.js';
 import { hostRoot, pickHostForFolder, samePath } from '../lib/host-match.js';
 import { describeErrorResponse, relayFetchWithRepair } from '../lib/relay.js';
 import type { RelayDeps } from '../lib/relay.js';
@@ -84,17 +86,15 @@ type RefreshResponse = SfxResponse<{ count: number; hosts: string[] }>;
  *  - SW wake events (onStartup, onInstalled)
  */
 async function refreshHosts(): Promise<HostEntry[]> {
-  // Re-read storage at handler top (Pitfall 1 — no module-level cache)
-  const [persisted, tokens] = await Promise.all([
-    sfxRegistry.getValue(),
-    sfxTokens.getValue(),
-  ]);
+  return saveDiscovered(await discoverHosts());
+}
 
-  const discovered = await discoverHosts();
-  const merged = reconcileRegistry(persisted, discovered, tokens);
-
-  await sfxRegistry.setValue(merged);
-  return discovered;
+/** Merge discovered hosts into the registry; returns them under their registry names. */
+async function saveDiscovered(discovered: HostEntry[]): Promise<HostEntry[]> {
+  const [registry, tokens] = await Promise.all([sfxRegistry.getValue(), sfxTokens.getValue()]);
+  const named = withRegistryNames(registry, discovered);
+  await sfxRegistry.setValue(reconcileRegistry(registry, named, tokens));
+  return named;
 }
 
 // ---------------------------------------------------------------------------
@@ -111,24 +111,6 @@ function readPageSelfId(): string | null {
 // ---------------------------------------------------------------------------
 // origin→folder routing helpers (D-04 / 09-05)
 // ---------------------------------------------------------------------------
-
-/**
- * Disambiguate an sfxOriginMap value (D-04).
- *
- * sfxOriginMap stores BOTH origin→host-name (Phase 3) and origin→folder (09-04).
- * A FOLDER is an absolute path; a host name is a bare registry key. We detect a
- * folder by absolute-path shape:
- *   - POSIX: starts with '/'
- *   - Windows: drive-letter prefix like `C:\` (also tolerate `C:/`)
- * Host names never look like absolute paths, so this never misclassifies an
- * existing origin→host entry.
- */
-function isFolderValue(v: string | undefined | null): v is string {
-  if (typeof v !== 'string' || v.length === 0) return false;
-  if (v.startsWith('/')) return true;            // POSIX absolute
-  if (/^[A-Za-z]:[\\/]/.test(v)) return true;    // Windows drive-letter absolute
-  return false;
-}
 
 // ---------------------------------------------------------------------------
 // Recent-projects helpers (Features 3 & 4)
@@ -326,7 +308,7 @@ async function handleGetRoute(
       // Display only: the host re-validates the real targetDir on every write.
       return {
         ok: true,
-        host: { ...paired, notesDir: mappedValue, displayName: basenameOf(mappedValue) },
+        host: { ...paired, root: mappedValue, notesDir: mappedValue, displayName: basenameOf(mappedValue) },
       };
     }
     // Folder mapped but no paired host yet — fall through to the dropdown so the
@@ -429,10 +411,7 @@ async function handleSetRoute(
 const relayDeps: RelayDeps = {
   fetchImpl: fetch,
   discover: discoverHosts,
-  saveDiscovered: async (discovered) => {
-    const [registry, tokens] = await Promise.all([sfxRegistry.getValue(), sfxTokens.getValue()]);
-    await sfxRegistry.setValue(reconcileRegistry(registry, discovered, tokens));
-  },
+  saveDiscovered,
   loadTokens: () => sfxTokens.getValue(),
   fetchToken: async (host) => {
     const root = hostRoot(host);
@@ -508,18 +487,10 @@ async function handleSendAnnotation(
   const identified = { ...payload, requestId: payload.requestId ?? crypto.randomUUID() };
   let sendBody: unknown = targetDir !== undefined ? { ...identified, targetDir } : identified;
 
-  // git-sync (opt-in): read fresh (not via `state.prefs` — StorageState.prefs
-  // in lib/types.ts, out of scope for this change, doesn't declare gitSync
-  // yet) so this stays fully typed without a cast. Keyed by the SAME resolved
-  // host.name the popup checkbox uses (see sfxPrefs.gitSync doc in
-  // lib/storage.ts) — mirrors the targetDir conditional immediately above:
-  // gitSync:true is attached ONLY when the toggle is on; it is OMITTED
-  // entirely (never sent as gitSync:false) when off, so gitSync-OFF traffic
-  // is byte-for-byte identical to before this feature existed.
-  const gitSyncPrefs = await sfxPrefs.getValue();
-  // Optional-chain: prefs persisted before the gitSync field existed have no
-  // gitSync key (WXT fallback never deep-merges into a partial stored object).
-  if (gitSyncPrefs.gitSync?.[host.name] === true) {
+  // git-sync (opt-in), switched on per folder: ask about the folder this note goes
+  // to, never about the host. Omitted entirely when off.
+  const gitSync = await loadGitSync();
+  if (gitSyncEnabled(gitSync, targetDir ?? hostRoot(host))) {
     sendBody = { ...(sendBody as Record<string, unknown>), gitSync: true };
   }
 
@@ -705,16 +676,12 @@ async function handleGetScreenshot(
 // git-sync status probe — SFX_GET_GIT_STATUS (popup-only, best-effort)
 // ---------------------------------------------------------------------------
 
-/**
- * Wire-protocol message type for the git-sync status probe. Deliberately a
- * local string literal (not exported from lib/types.ts — out of scope for
- * this change) mirrored verbatim in entrypoints/popup/main.ts.
- */
+/** Mirrored verbatim in entrypoints/popup/main.ts. */
 const SFX_GET_GIT_STATUS = 'SFX_GET_GIT_STATUS' as const;
 
 interface MsgGetGitStatus {
   type: typeof SFX_GET_GIT_STATUS;
-  hostName: string;
+  tabId: number;
 }
 
 type GitStatusResponse =
@@ -727,52 +694,19 @@ type GitStatusResponse =
   | { ok: false; error: string };
 
 /**
- * Best-effort GET /status fetch used ONLY to surface gitRepo/gitSyncStatus in
- * the popup's "Sync notes to git" checkbox (opt-in UI nicety).
- *
- * Deliberately NOT folded into handleGetRoute or handleSendAnnotation: those
- * are hot paths (every popup open, every Enter Review Mode, every Send) and
- * must never gain new latency or a new failure mode from an unrelated status
- * probe. This is its own message + handler, invoked only by the popup, with a
- * short timeout so a slow/dead host can never hang anything — a failure or
- * timeout here just means the checkbox stays enabled with no hint (the host
- * no-ops when the project isn't a git repo, per the shared contract).
- *
- * /status is token-free (HOST-04/D-06 — see host/src/server.ts) so no auth
- * header is attached.
+ * Ask the host that writes this tab's notes about the folder they go to: is it a
+ * git repo, and how did its last sync go. Popup-only and best-effort: on any
+ * failure (including a host too old to know the route) the popup shows no hint.
  */
-async function handleGetGitStatus(hostName: string): Promise<GitStatusResponse> {
-  const registry = await sfxRegistry.getValue();
-  const host = registry[hostName];
-  if (!host) {
-    return { ok: false, error: `Unknown host: ${hostName}` };
-  }
-
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 1500);
-  try {
-    const resp = await fetch(`http://127.0.0.1:${host.port}/status`, { signal: controller.signal });
-    if (!resp.ok) {
-      return { ok: false, error: `HTTP ${resp.status}` };
-    }
-    const body = (await resp.json()) as { gitRepo?: unknown; gitSyncStatus?: unknown; privateFilesWarning?: unknown };
-    const gitRepo = typeof body.gitRepo === 'boolean' ? body.gitRepo : undefined;
-    let gitSyncStatus: { ok: boolean; error?: string; at: number } | null | undefined;
-    if (body.gitSyncStatus === null) {
-      gitSyncStatus = null;
-    } else if (body.gitSyncStatus && typeof body.gitSyncStatus === 'object') {
-      gitSyncStatus = body.gitSyncStatus as { ok: boolean; error?: string; at: number };
-    } else {
-      gitSyncStatus = undefined;
-    }
-    const privateFilesWarning =
-      typeof body.privateFilesWarning === 'string' ? body.privateFilesWarning : undefined;
-    return { ok: true, gitRepo, gitSyncStatus, privateFilesWarning };
-  } catch (e: unknown) {
-    return { ok: false, error: String(e) };
-  } finally {
-    clearTimeout(timeoutId);
-  }
+async function handleGetGitStatus(tabId: number): Promise<GitStatusResponse> {
+  const relayed = await relayForTab(tabId, '/git-status', { method: 'GET' });
+  if (!relayed.ok) return relayed;
+  const { gitRepo, gitSyncStatus, privateFilesWarning } = (await relayed.resp.json()) as {
+    gitRepo?: boolean;
+    gitSyncStatus?: { ok: boolean; error?: string; at: number } | null;
+    privateFilesWarning?: string | null;
+  };
+  return { ok: true, gitRepo, gitSyncStatus, privateFilesWarning: privateFilesWarning ?? undefined };
 }
 
 // ---------------------------------------------------------------------------
@@ -845,7 +779,6 @@ function fetchTokenViaNative(
         }
 
         const { token } = r;
-        const name = liveHost?.name ?? r.name;
         const port = liveHost?.port ?? (typeof r.port === 'number' ? r.port : 0);
         const notesDir = liveHost?.notesDir ?? (typeof r.notesDir === 'string' ? r.notesDir : '');
 
@@ -856,8 +789,11 @@ function fetchTokenViaNative(
         ]);
 
         // Persist — same shape as handleAddHost (ONB-02 / PATTERNS sfxTokens pattern)
-        tokens[name] = token;
         const knownRoot = liveHost?.root ?? root;
+        // The native host only knows the folder's own name, which another project may hold.
+        const name = liveHost?.name ??
+          withRegistryNames(registry, [{ name: r.name, port, notesDir, origins: [], token, root: knownRoot }])[0].name;
+        tokens[name] = token;
         registry[name] = {
           name,
           port,
@@ -971,14 +907,10 @@ async function connectFoundHost(
   found: HostEntry,
   root: string
 ): Promise<{ ok: true; name: string; port: number } | { ok: false; error: string }> {
-  const [persisted, tokens] = await Promise.all([
-    sfxRegistry.getValue(),
-    sfxTokens.getValue(),
-  ]);
-  await sfxRegistry.setValue(reconcileRegistry(persisted, [found], tokens));
+  const [named] = await saveDiscovered([found]);
 
   // fetchTokenViaNative handles registry/token persistence and recordRecent.
-  const tok = await fetchTokenViaNative(root, found);
+  const tok = await fetchTokenViaNative(root, named);
   if (!tok.ok) return tok;
   return { ok: true, name: tok.name, port: tok.port };
 }
@@ -1163,9 +1095,9 @@ async function handleAddHost(
     return { ok: false, error: 'Invalid port' };
   }
 
-  let host: HostEntry;
+  let probed: HostEntry;
   try {
-    host = await probePort(port);
+    probed = await probePort(port);
   } catch {
     return { ok: false, error: 'No stikfix host responding on port ' + port };
   }
@@ -1176,6 +1108,7 @@ async function handleAddHost(
     sfxTokens.getValue(),
   ]);
 
+  const [host] = withRegistryNames(registry, [probed]);
   registry[host.name] = { ...host, token: tokens[host.name] ?? null };
   await sfxRegistry.setValue(registry);
 
@@ -1460,7 +1393,7 @@ chrome.runtime.onMessage.addListener(
       case SFX_GET_GIT_STATUS: {
         // Popup-only best-effort probe (see handleGetGitStatus doc comment).
         const gsMsg = msg as MsgGetGitStatus;
-        handleGetGitStatus(gsMsg.hostName)
+        handleGetGitStatus(gsMsg.tabId)
           .then(sendResponse)
           .catch((err: unknown) =>
             sendResponse({ ok: false, error: String(err) })

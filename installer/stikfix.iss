@@ -51,10 +51,10 @@ Source: "..\skill\SKILL.md";            DestDir: "{app}"; Flags: ignoreversion
 Source: "..\skill\SKILL.md";            DestDir: "{%USERPROFILE}\.claude\skills\review-notes"; Flags: ignoreversion; Tasks: claudeskill
 
 [Icons]
-Name: "{group}\Stikfix Host";         Filename: "{sys}\wscript.exe"; Parameters: "//B //Nologo ""{%USERPROFILE}\.local\share\stikfix\stikfix-host.vbs"""; IconFilename: "{app}\stikfix.ico"
+Name: "{group}\Stikfix Host";         Filename: "{sys}\wscript.exe"; Parameters: "//Nologo ""{%USERPROFILE}\.local\share\stikfix\stikfix-host.vbs"""; IconFilename: "{app}\stikfix.ico"
 Name: "{group}\Stikfix Health Check"; Filename: "{cmd}"; Parameters: "/k ""{app}\stikfix-host.exe"" doctor"; IconFilename: "{app}\stikfix.ico"
 Name: "{group}\Uninstall Stikfix";    Filename: "{uninstallexe}"
-Name: "{autodesktop}\Stikfix Host";   Filename: "{sys}\wscript.exe"; Parameters: "//B //Nologo ""{%USERPROFILE}\.local\share\stikfix\stikfix-host.vbs"""; IconFilename: "{app}\stikfix.ico"; Tasks: desktopicon
+Name: "{autodesktop}\Stikfix Host";   Filename: "{sys}\wscript.exe"; Parameters: "//Nologo ""{%USERPROFILE}\.local\share\stikfix\stikfix-host.vbs"""; IconFilename: "{app}\stikfix.ico"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\stikfix-host.exe"; Parameters: "register --root ""{code:GetNotesRoot}"" --host-exe ""{app}\stikfix-host.exe"" {code:StartupArg}"; Flags: runhidden waituntilterminated; StatusMsg: "Registering Stikfix host..."; Components: host

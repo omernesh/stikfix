@@ -6,10 +6,10 @@
 import { describe, test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { gitSyncNote, getLastGitSyncStatus, __resetGitSyncStateForTests } from '../src/git-sync.js';
+import { gitSyncNote, getLastGitSyncStatus, isGitRepo, NOT_A_GIT_REPO, __resetGitSyncStateForTests } from '../src/git-sync.js';
 
 let base: string;
 const git = (cwd: string, ...args: string[]) =>
@@ -76,18 +76,139 @@ describe('git-sync between two computers', () => {
     assert.equal(git(desktop, 'rev-parse', 'HEAD'), git(desktop, 'rev-parse', '@{u}'));
   });
 
-  test("never publishes the owner's own unpushed commits in rewritten form; says what to do", async () => {
-    await capture(laptop, '0001-20260101-100000.md');
+  const N1 = '0001-20260101-100000.md';
+  const N2 = '0002-20260101-110000.md';
+  const N3 = '0003-20260101-120000.md';
+  const onRemote = (path: string) => git(base, '--git-dir=remote.git', 'show', `main:${path}`);
+  const log = () => git(base, '--git-dir=remote.git', 'log', '--format=%s', 'main');
+  const ok = (root: string) => assert.equal(getLastGitSyncStatus(root)?.error, undefined);
+
+  // What the owner can do to a note that is already synced, before sending another.
+  const changes: Record<string, { act: (notes: string) => void; expected: string[]; check?: () => void }> = {
+    edit: {
+      act: (notes) => writeFileSync(join(notes, N1), 'edited text\n'),
+      expected: [N1, N2, N3],
+      check: () => assert.equal(onRemote(`notes/${N1}`), 'edited text'),
+    },
+    delete: { act: (notes) => rmSync(join(notes, N1)), expected: [N2, N3] },
+    archive: {
+      act: (notes) => renameSync(join(notes, N1), join(notes, N1.replace('.md', '.read.md'))),
+      expected: [N1.replace('.md', '.read.md'), N2, N3],
+    },
+  };
+
+  for (const [name, change] of Object.entries(changes)) {
+    for (const ownWork of [false, true]) {
+      for (const pull of ['--no-rebase', '--rebase']) {
+        test(`${name} a synced note${ownWork ? ', with unpushed work of my own' : ''}, then pull ${pull}`, async () => {
+          if (ownWork) {
+            writeFileSync(join(desktop, 'app.txt'), 'my own commit\n');
+            git(desktop, 'commit', '-qam', 'wip');
+          }
+          await capture(laptop, N2); // the other computer is always first
+          await capture(desktop, N1);
+          ok(desktop);
+          change.act(join(desktop, 'notes'));
+          await capture(desktop, N3);
+          ok(desktop);
+
+          const notes = change.expected.map((f) => `notes/${f}`);
+          assert.deepEqual(remoteFiles(), ['app.txt', ...notes].sort());
+          change.check?.();
+          assert.equal(onRemote('app.txt'), 'v1', 'my own work is not published');
+          assert.doesNotMatch(log(), /wip/);
+          assert.equal(git(desktop, 'status', '--porcelain'), '');
+
+          git(desktop, 'pull', '-q', '--no-edit', pull);
+          const here = git(desktop, 'ls-files').split('\n').sort();
+          assert.deepEqual(here, ['app.txt', ...notes].sort(), 'nothing lost, nothing back');
+          assert.equal(readFileSync(join(desktop, 'app.txt'), 'utf8'), ownWork ? 'my own commit\n' : 'v1\n');
+          git(desktop, 'push', '-q'); // and my own push still goes through
+          assert.equal(onRemote('app.txt'), ownWork ? 'my own commit' : 'v1');
+        });
+      }
+    }
+  }
+
+  for (const pull of ['--no-rebase', '--rebase']) {
+    test(`a teammate changes my published note; I pull ${pull} with unpushed work`, async () => {
+      writeFileSync(join(desktop, 'app.txt'), 'my own commit\n');
+      git(desktop, 'commit', '-qam', 'wip');
+      await capture(desktop, N1);
+      git(laptop, 'pull', '-q');
+      writeFileSync(join(laptop, 'notes', N1), 'resolved by a teammate\n');
+      git(laptop, 'commit', '-qam', 'resolve');
+      git(laptop, 'push', '-q');
+
+      git(desktop, 'pull', '-q', '--no-edit', pull);
+      assert.equal(readFileSync(join(desktop, 'notes', N1), 'utf8'), 'resolved by a teammate\n');
+    });
+  }
+
+  test('unpushed work stays private even when nobody else pushed, and can be pushed later', async () => {
     writeFileSync(join(desktop, 'app.txt'), 'my own commit\n');
     git(desktop, 'commit', '-qam', 'wip');
-    const head = git(desktop, 'rev-parse', 'HEAD');
+    writeFileSync(join(desktop, 'staged.txt'), 'staged, not committed\n');
+    git(desktop, 'add', 'staged.txt');
+    const wip = git(desktop, 'rev-parse', 'HEAD');
 
-    await capture(desktop, '0001-20260101-110000.md');
-    const status = getLastGitSyncStatus(desktop);
-    assert.equal(status?.ok, false);
-    assert.match(status?.error ?? '', /unpushed commits of your own.*git pull/);
-    assert.deepEqual(remoteFiles(), ['app.txt', 'notes/0001-20260101-100000.md']);
-    assert.equal(git(desktop, 'rev-parse', 'HEAD~1'), head, 'only the note commit is added locally');
-    assert.equal(getLastGitSyncStatus(laptop)?.ok, true, 'status is tracked per project');
+    await capture(desktop, N1);
+    await capture(desktop, N2);
+    ok(desktop);
+    assert.deepEqual(remoteFiles(), ['app.txt', `notes/${N1}`, `notes/${N2}`]);
+    assert.doesNotMatch(log(), /wip/);
+    assert.equal(git(desktop, 'status', '--porcelain'), 'A  staged.txt');
+    git(desktop, 'merge-base', '--is-ancestor', wip, 'HEAD'); // throws if my commit was rewritten
+
+    git(desktop, 'push', '-q'); // no pull needed: the remote has nothing I lack
+    assert.match(log(), /wip/);
+  });
+
+  test('the same note changed on both computers: reported, nothing overwritten, fixed by a pull', async () => {
+    await capture(laptop, N1);
+    git(desktop, 'pull', '-q');
+    writeFileSync(join(laptop, 'notes', N1), 'laptop version\n');
+    await capture(laptop, N2);
+    writeFileSync(join(desktop, 'notes', N1), 'desktop version\n');
+    await capture(desktop, N3);
+
+    assert.match(getLastGitSyncStatus(desktop)?.error ?? '', /same note was changed.*git pull/);
+    assert.equal(onRemote(`notes/${N1}`), 'laptop version');
+    assert.equal(readFileSync(join(desktop, 'notes', N1), 'utf8'), 'desktop version\n');
+    ok(laptop); // status is tracked per project
+
+    assert.throws(() => git(desktop, 'pull', '-q', '--no-rebase', '--no-edit'));
+    writeFileSync(join(desktop, 'notes', N1), 'both\n');
+    git(desktop, 'commit', '-qam', 'merged');
+    await capture(desktop, '0004-20260101-130000.md');
+    ok(desktop);
+    assert.equal(onRemote(`notes/${N1}`), 'both');
+  });
+
+  test('project in a subfolder of the repo, with unpushed work', async () => {
+    const web = join(desktop, 'packages', 'my web');
+    mkdirSync(web, { recursive: true });
+    writeFileSync(join(web, 'index.html'), 'mine\n');
+    git(desktop, 'add', '.');
+    git(desktop, 'commit', '-qm', 'wip');
+    await capture(laptop, N1);
+    await capture(web, N2);
+    ok(web);
+    assert.deepEqual(remoteFiles(), ['app.txt', `notes/${N1}`, `packages/my web/notes/${N2}`]);
+  });
+
+  test('a branch without upstream is not published; says what to do', async () => {
+    git(desktop, 'checkout', '-q', '-b', 'secret-feature');
+    await capture(desktop, N1);
+    assert.match(getLastGitSyncStatus(desktop)?.error ?? '', /git push -u/);
+    assert.equal(git(base, '--git-dir=remote.git', 'branch', '--list', 'secret-feature'), '');
+  });
+
+  test('a folder that becomes a git repo later is picked up without a restart', async () => {
+    const plain = join(base, 'plain');
+    await capture(plain, N1);
+    assert.equal(getLastGitSyncStatus(plain)?.error, NOT_A_GIT_REPO);
+    git(plain, 'init', '-q');
+    assert.equal(await isGitRepo(plain), true);
   });
 });

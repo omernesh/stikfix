@@ -8,20 +8,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
-- **Notes no longer fail with a bare "unauthorized" ([#2](https://github.com/omernesh/stikfix/issues/2)).** When a project's host stopped and another project's host took over its port, the extension kept sending the first project's token to the second host, and its automatic re-pairing refreshed the default project's token instead of the one that was needed. The extension now finds the right running host, pairs with that one, and delivers the note. If the project's host is not running, the message says so and tells you what to do. A note is never delivered to a different project's folder.
+- **Notes no longer fail with a bare "unauthorized" ([#2](https://github.com/omernesh/stikfix/issues/2)).** When a project's host stopped and another project's host took over its port, the extension kept sending the first project's token to the second host, and its automatic re-pairing refreshed the default project's token instead of the one that was needed. The extension now finds the right running host, pairs with that one, and delivers the note. If the project's host is not running, the message says so and tells you what to do. A note is never delivered to a different project's folder, even if both folders have the same name; the second one is listed as, for example, `app (b)`.
 - **The target label names the folder your notes go to.** It could show one project's name next to another project's path.
 - **Several projects found at once are all paired.** Only the last one kept its token before.
 - **Editing a note keeps all of it.** The editor was filled with only the first line, so saving a longer note deleted the rest, and saving an element note also deleted its element context.
 - **One damaged note no longer hides every pin**, and notes saved with Windows line endings are shown and editable.
 - Note numbers past 9999 work.
 - **A note that is too large now says so** instead of "host unreachable", and a malformed edit request can no longer blank a note.
-- **Git sync works for several computers or teammates in one project.** Notes used to stay on your computer once someone else had pushed first. They are now added on top of the other person's, without touching your branch or uncommitted changes.
+- **Git sync works for several computers or teammates in one project.** Notes used to stay on your computer once someone else had pushed first. They are now combined with the other person's, without touching your files. Edited, deleted and archived notes are synced too, with the next note.
 - **Two notes with the same number are told apart.** Editing or deleting one could change the other.
 - **A failing git sync is shown when you send a note**, and it can no longer hang waiting for a password. Notes for a folder you picked are synced in that folder's repository.
 - **No more dialogs when Windows starts.** The sign-in launcher could show a script error, for example when the project folder is on a network drive that is not connected yet. It now waits up to two minutes for the folder, stays quiet, and writes the result to `stikfix-launch.log`. Starting the host yourself now tells you if it did not start; it used to say "running" either way.
 - **Security: your pairing token stays out of your git repo.** The host now lists `.stikfix-token` and `.stikfix-port` in the project's local `.git/info/exclude`, so `git add` skips them. If they are already committed, the popup and `stikfix doctor` tell you how to remove them; stikfix does not change your repo itself.
 - **Security: web pages can no longer read your project's path and name from the host.** Only the browser extension and programs on your computer can.
 - **No duplicate note when a reply gets lost.** Pressing Send again returns the note that was already saved.
+- **Git sync pushes notes only.** It used to push your own unpushed commits along with them.
+- **The git sync switch belongs to one project folder.** It used to belong to the host, which can write notes for several folders. A switch you had on stays on for that host's own project; turn it on again for other folders. The same goes for the host's `--git-sync` flag.
 
 ## [1.7.1] - 2026-07-18
 
