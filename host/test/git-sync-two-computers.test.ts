@@ -31,6 +31,9 @@ async function capture(root: string, file: string): Promise<void> {
   await gitSyncNote({ root, notesDir, serial: Number(file.slice(0, 4)) });
 }
 
+/** Git for Windows checks text files out with CRLF by default. */
+const textOf = (path: string) => readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
+
 const remoteFiles = () => git(base, '--git-dir=remote.git', 'ls-tree', '-r', '--name-only', 'main').split('\n').sort();
 
 describe('git-sync between two computers', () => {
@@ -60,7 +63,7 @@ describe('git-sync between two computers', () => {
     await capture(desktop, '0001-20260101-110000.md');
     assert.deepEqual(getLastGitSyncStatus(desktop)?.error, undefined);
     assert.deepEqual(remoteFiles(), ['app.txt', 'notes/0001-20260101-100000.md', 'notes/0001-20260101-110000.md']);
-    assert.equal(readFileSync(join(desktop, 'app.txt'), 'utf8'), 'half-finished edit\n');
+    assert.equal(textOf(join(desktop, 'app.txt')), 'half-finished edit\n');
     assert.equal(git(desktop, 'status', '--porcelain'), 'M app.txt');
     assert.equal(headBefore(), branch);
 
@@ -122,7 +125,7 @@ describe('git-sync between two computers', () => {
           git(desktop, 'pull', '-q', '--no-edit', pull);
           const here = git(desktop, 'ls-files').split('\n').sort();
           assert.deepEqual(here, ['app.txt', ...notes].sort(), 'nothing lost, nothing back');
-          assert.equal(readFileSync(join(desktop, 'app.txt'), 'utf8'), ownWork ? 'my own commit\n' : 'v1\n');
+          assert.equal(textOf(join(desktop, 'app.txt')), ownWork ? 'my own commit\n' : 'v1\n');
           git(desktop, 'push', '-q'); // and my own push still goes through
           assert.equal(onRemote('app.txt'), ownWork ? 'my own commit' : 'v1');
         });
@@ -141,7 +144,7 @@ describe('git-sync between two computers', () => {
       git(laptop, 'push', '-q');
 
       git(desktop, 'pull', '-q', '--no-edit', pull);
-      assert.equal(readFileSync(join(desktop, 'notes', N1), 'utf8'), 'resolved by a teammate\n');
+      assert.equal(textOf(join(desktop, 'notes', N1)), 'resolved by a teammate\n');
     });
   }
 
@@ -174,7 +177,7 @@ describe('git-sync between two computers', () => {
 
     assert.match(getLastGitSyncStatus(desktop)?.error ?? '', /same note was changed.*git pull/);
     assert.equal(onRemote(`notes/${N1}`), 'laptop version');
-    assert.equal(readFileSync(join(desktop, 'notes', N1), 'utf8'), 'desktop version\n');
+    assert.equal(textOf(join(desktop, 'notes', N1)), 'desktop version\n');
     ok(laptop); // status is tracked per project
 
     assert.throws(() => git(desktop, 'pull', '-q', '--no-rebase', '--no-edit'));
