@@ -671,3 +671,15 @@ details[open] #sfx-pairing-details summary::before {
     animation: none;
   }
 }
+
+/* ── Version ──────────────────────────────────────────────────────────────── */
+
+#sfx-version {
+  padding: 6px 12px;
+  font-size: 11px;
+  color: #9aa3b2;
+}
+
+#sfx-version a {
+  color: #fbbf24;
+}

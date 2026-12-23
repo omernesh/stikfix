@@ -16,6 +16,7 @@
     "lib/git-sync-prefs.ts",
     "lib/host-match.ts",
     "lib/relay.ts",
+    "lib/update-monitor.ts",
     "lib/routing.ts",
     "lib/discovery.ts",
     "lib/capture.ts",

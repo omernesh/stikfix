@@ -49,6 +49,7 @@ import { resolveRoute, reconcileRegistry, withRegistryNames } from '../lib/routi
 import { hostRoot, pickHostForFolder, samePath } from '../lib/host-match.js';
 import { describeErrorResponse, relayFetchWithRepair } from '../lib/relay.js';
 import type { RelayDeps } from '../lib/relay.js';
+import { createUpdateMonitor, isNewer } from '../lib/update-monitor.js';
 // Explicit import (matches what WXT auto-import injects) so this module also
 // type-checks and runs under the plain-Node lib test pipeline (tsconfig.lib).
 import { defineBackground } from 'wxt/utils/define-background';
@@ -1244,6 +1245,12 @@ chrome.runtime.onMessage.addListener(
           );
         return true;
 
+      case SFX_MSG.GET_UPDATE:
+        handleGetUpdate()
+          .then(sendResponse)
+          .catch((err: unknown) => sendResponse({ ok: false, error: String(err) }));
+        return true;
+
       case SFX_MSG.GET_ROUTE:
         handleGetRoute(msg.tabId, msg.origin)
           .then(sendResponse)
@@ -1440,11 +1447,101 @@ chrome.runtime.onMessage.addListener(
 // It swallows/logs its own errors (silent background best-effort).
 chrome.runtime.onStartup.addListener(() => {
   autoConnectDiscovered().catch(console.error);
+  updateMonitor.check().catch(console.error);
 });
 
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener(({ reason }) => {
   autoConnectDiscovered().catch(console.error);
+  if (reason === 'update') reviveReviewTabs().catch(console.error);
 });
+
+// ---------------------------------------------------------------------------
+// Update monitor (lib/update-monitor.ts)
+// ---------------------------------------------------------------------------
+
+const UPDATE_ALARM = 'sfx-update-check';
+const UPDATE_CHECK_MINUTES = 60;
+
+const updateMonitor = createUpdateMonitor({
+  currentVersion: () => chrome.runtime.getManifest().version,
+  // Absent in Firefox, which updates add-ons itself.
+  askBrowser: async () => chrome.runtime.requestUpdateCheck?.(),
+  versionOnDisk: async () => {
+    const resp = await fetch(chrome.runtime.getURL('manifest.json'), { cache: 'no-store' });
+    return ((await resp.json()) as { version: string }).version;
+  },
+  isWriting: async () => (await probeReviewTabs()).some((tab) => tab.ui === 'writing'),
+  reload: () => chrome.runtime.reload(),
+  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+});
+
+/** Injected into the page: is the review UI there, and is a note or capture open in it? */
+function readReviewUi(): 'none' | 'idle' | 'writing' {
+  const ui = document.querySelector('sfx-review-ui');
+  if (!ui) return 'none';
+  return ui.shadowRoot?.querySelector('#sfx-card-textarea, .sfx-draw-overlay, .sfx-cam-scrim')
+    ? 'writing'
+    : 'idle';
+}
+
+/** A tab that is gone or cannot be read has no review UI of ours, so it counts as 'none'. */
+async function probeReviewTabs(): Promise<{ tabId: number; ui: 'none' | 'idle' | 'writing' }[]> {
+  const { reviewMode } = await sfxPrefs.getValue();
+  const tabIds = Object.keys(reviewMode).filter((id) => reviewMode[id]).map(Number);
+  return Promise.all(
+    tabIds.map(async (tabId) => {
+      try {
+        const [res] = await chrome.scripting.executeScript({ target: { tabId }, func: readReviewUi });
+        return { tabId, ui: res?.result ?? 'none' };
+      } catch {
+        return { tabId, ui: 'none' as const };
+      }
+    }),
+  );
+}
+
+/**
+ * After an update the review UI already on a page can no longer reach the extension.
+ * Replace it, except where a note is open: that text exists only there.
+ */
+async function reviveReviewTabs(): Promise<void> {
+  for (const { tabId, ui } of await probeReviewTabs()) {
+    if (ui !== 'idle') continue;
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId },
+        func: () => document.querySelector('sfx-review-ui')?.remove(),
+      });
+      await chrome.scripting.executeScript({ target: { tabId }, files: ['content-scripts/review.js'] });
+    } catch {
+      // Tab closed meanwhile; a page reload brings the review UI back too.
+    }
+  }
+}
+
+/** For the popup: the newest version a host has heard of, if it is newer than this one. */
+async function handleGetUpdate(): Promise<{ ok: true; newer: string | null }> {
+  updateMonitor.check().catch(console.error);
+  const version = chrome.runtime.getManifest().version;
+  const newer = Object.values(await sfxRegistry.getValue())
+    .map((host) => host.latestVersion)
+    .reduce<string | null>((best, v) => (v && isNewer(v, best ?? version) ? v : best), null);
+  return { ok: true, newer };
+}
+
+chrome.runtime.onUpdateAvailable.addListener(() => {
+  updateMonitor.apply().catch(console.error);
+});
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === UPDATE_ALARM) updateMonitor.check().catch(console.error);
+});
+
+/** Browsers may drop alarms on restart, so this runs whenever the worker starts. */
+async function ensureUpdateAlarm(): Promise<void> {
+  if (await chrome.alarms.get(UPDATE_ALARM)) return;
+  await chrome.alarms.create(UPDATE_ALARM, { periodInMinutes: UPDATE_CHECK_MINUTES });
+}
 
 // ---------------------------------------------------------------------------
 // Re-inject review UI after a page reload/navigation (pin persistence)
@@ -1497,8 +1594,9 @@ export default defineBackground({
   main() {
     // All logic is registered above via chrome.runtime.onMessage.addListener
     // and chrome.runtime.onStartup/onInstalled.
-    // This main() body is intentionally minimal — WXT requires it for entrypoint
-    // detection but execution happens in the top-level registrations above.
+    // WXT also loads this file at build time with a stand-in browser, but runs main()
+    // only in the real one, so calls that need a real API belong here.
+    ensureUpdateAlarm().catch(console.error);
     // IN-01: gate debug log behind DEV flag to avoid noise in production
     if (import.meta.env.DEV) {
       console.log('stikfix SW loaded');

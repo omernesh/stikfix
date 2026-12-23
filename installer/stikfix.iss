@@ -44,11 +44,18 @@ Name: "claudeskill"; Description: "Install the review-notes skill for Claude Cod
 [Files]
 Source: "..\dist\sea\stikfix-host.exe"; DestDir: "{app}"; Components: host; Flags: ignoreversion
 Source: "..\dist\crx\stikfix.crx";      DestDir: "{app}"; Components: ext;  Flags: ignoreversion
+; The same extension as a folder, for browsers that refuse the policy install. The
+; extension reloads itself when an update replaces these files.
+Source: "..\.output\chrome-mv3\*";    DestDir: "{app}\extension"; Components: ext; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\public\icon\stikfix.ico";   DestDir: "{app}"; Flags: ignoreversion
 ; Reference copy of the review-notes agent skill, always shipped to {app}.
 Source: "..\skill\SKILL.md";            DestDir: "{app}"; Flags: ignoreversion
 ; User-level install so every Claude Code project can run "read my notes" (task-gated, default on).
 Source: "..\skill\SKILL.md";            DestDir: "{%USERPROFILE}\.claude\skills\review-notes"; Flags: ignoreversion; Tasks: claudeskill
+
+[InstallDelete]
+; Built file names change between versions.
+Type: filesandordirs; Name: "{app}\extension"
 
 [Icons]
 Name: "{group}\Stikfix Host";         Filename: "{sys}\wscript.exe"; Parameters: "//Nologo ""{%USERPROFILE}\.local\share\stikfix\stikfix-host.vbs"""; IconFilename: "{app}\stikfix.ico"
@@ -246,6 +253,25 @@ begin
   RegWriteStringValue(RootKey, SubKey, IntToStr(N), NewData);
 end;
 
+{ Versions up to 1.7.1 carry no update URL of their own, so the browser never
+  updates them: the URL in the forcelist is only used for the first install.
+  This makes the browser use that URL for updates too. }
+procedure WriteUpdateOverride(RootKey: Integer; const PolicyKey: String);
+begin
+  { ExtensionSettings can also be one JSON value, set by an administrator. A key of
+    the same name would compete with it, so leave that setup alone. }
+  if RegValueExists(RootKey, PolicyKey, 'ExtensionSettings') then
+    Exit;
+  RegWriteDWordValue(RootKey, PolicyKey + '\ExtensionSettings\{#ExtId}', 'override_update_url', 1);
+end;
+
+procedure RemoveUpdateOverride(RootKey: Integer; const PolicyKey: String);
+begin
+  RegDeleteValue(RootKey, PolicyKey + '\ExtensionSettings\{#ExtId}', 'override_update_url');
+  RegDeleteKeyIfEmpty(RootKey, PolicyKey + '\ExtensionSettings\{#ExtId}');
+  RegDeleteKeyIfEmpty(RootKey, PolicyKey + '\ExtensionSettings');
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
@@ -254,11 +280,20 @@ begin
       default (RegWriteStringValue creates the key/value implicitly). }
     RegWriteStringValue(HKLM, 'Software\Stikfix', 'NotesRoot', GetNotesRoot(''));
     if WizardIsComponentSelected('ext\chrome') and ChromeInstalled() then
+    begin
       WriteForcelistPolicy(HKLM, 'Software\Policies\Google\Chrome\ExtensionInstallForcelist');
+      WriteUpdateOverride(HKLM, 'Software\Policies\Google\Chrome');
+    end;
     if WizardIsComponentSelected('ext\edge') and EdgeInstalled() then
+    begin
       WriteForcelistPolicy(HKLM, 'Software\Policies\Microsoft\Edge\ExtensionInstallForcelist');
+      WriteUpdateOverride(HKLM, 'Software\Policies\Microsoft\Edge');
+    end;
     if WizardIsComponentSelected('ext\brave') and BraveInstalled() then
+    begin
       WriteForcelistPolicy(HKLM, 'Software\Policies\BraveSoftware\Brave\ExtensionInstallForcelist');
+      WriteUpdateOverride(HKLM, 'Software\Policies\BraveSoftware\Brave');
+    end;
   end;
 end;
 
@@ -291,7 +326,10 @@ begin
   if CurUninstallStep = usUninstall then
   begin
     RemoveOurForcelistPolicy(HKLM, 'Software\Policies\Google\Chrome\ExtensionInstallForcelist');
+    RemoveUpdateOverride(HKLM, 'Software\Policies\Google\Chrome');
     RemoveOurForcelistPolicy(HKLM, 'Software\Policies\Microsoft\Edge\ExtensionInstallForcelist');
+    RemoveUpdateOverride(HKLM, 'Software\Policies\Microsoft\Edge');
     RemoveOurForcelistPolicy(HKLM, 'Software\Policies\BraveSoftware\Brave\ExtensionInstallForcelist');
+    RemoveUpdateOverride(HKLM, 'Software\Policies\BraveSoftware\Brave');
   end;
 end;

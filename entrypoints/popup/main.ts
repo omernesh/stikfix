@@ -817,6 +817,23 @@ pairBtn.addEventListener('click', () => {
 // Initialization — runs on popup open
 // ---------------------------------------------------------------------------
 
+async function renderVersion(): Promise<void> {
+  const versionEl = document.getElementById('sfx-version')!;
+  versionEl.textContent = `Version ${chrome.runtime.getManifest().version}`;
+  const resp = (await chrome.runtime
+    .sendMessage({ type: SFX_MSG.GET_UPDATE })
+    .catch(() => undefined)) as { newer?: string | null } | undefined;
+  if (!resp?.newer) return;
+  versionEl.append(
+    ' · ',
+    el('a', {
+      href: 'https://github.com/omernesh/stikfix#staying-up-to-date',
+      target: '_blank',
+      textContent: `${resp.newer} is out`,
+    }),
+  );
+}
+
 async function init(): Promise<void> {
   // Auto-connect on popup open: discover running hosts + silently fetch their
   // tokens (REFRESH_HOSTS → autoConnectDiscovered in the SW). This is what makes
@@ -834,6 +851,7 @@ async function init(): Promise<void> {
   await loadReviewState();
   await loadHintsPref();
   await renderRoutingLine();
+  await renderVersion();
 
   // Pairing banner state machine (09-UI-SPEC Interaction Contract):
   //   - Empty registry (fresh install / cleared state) → state 1 (show banner, focus btn)

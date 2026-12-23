@@ -7,7 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **The extension updates itself.** It looks for a new release when the browser starts and every hour, and installs it as soon as no note is open. A copy loaded by hand reloads itself when the files in its folder are newer. Pages in Review Mode carry on after an update.
+- The popup shows the installed version, and says when a newer one is out.
+- The Windows installer also puts the extension in `Stikfix\extension`, for PCs where the browser refuses the automatic install.
+
 ### Fixed
+- **Installed copies never received updates.** The extension did not name its update address, so browsers stayed on the version they first installed. Version 1.7.1 and older need the next Windows installer once; after that, updates arrive on their own.
 - **Notes no longer fail with a bare "unauthorized" ([#2](https://github.com/omernesh/stikfix/issues/2)).** When a project's host stopped and another project's host took over its port, the extension kept sending the first project's token to the second host, and its automatic re-pairing refreshed the default project's token instead of the one that was needed. The extension now finds the right running host, pairs with that one, and delivers the note. If the project's host is not running, the message says so and tells you what to do. A note is never delivered to a different project's folder, even if both folders have the same name; the second one is listed as, for example, `app (b)`.
 - **The target label names the folder your notes go to.** It could show one project's name next to another project's path.
 - **Several projects found at once are all paired.** Only the last one kept its token before.

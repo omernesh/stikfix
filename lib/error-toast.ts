@@ -74,6 +74,13 @@ export function mapSendOutcome(o: SendOutcome): ToastSpec {
         isError: false,
       };
     case 'channel-dead':
+      // The extension was updated or reloaded under this page. Only a page reload helps.
+      if (/context invalidated/i.test(o.lastErrorMessage ?? '')) {
+        return {
+          message: 'stikfix was updated. Copy your note, reload this page, and paste it into a new note.',
+          isError: true,
+        };
+      }
       return {
         message: 'Extension error: ' + (o.lastErrorMessage ?? 'no response'),
         isError: true,

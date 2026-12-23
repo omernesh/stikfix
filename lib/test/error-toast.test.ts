@@ -14,6 +14,12 @@ import { mapSendOutcome } from '../error-toast.js';
 // ---------------------------------------------------------------------------
 
 describe('mapSendOutcome — channel-dead', () => {
+  test('after an extension update it says how to keep the note', () => {
+    const spec = mapSendOutcome({ kind: 'channel-dead', lastErrorMessage: 'Extension context invalidated.' });
+    assert.match(spec.message, /Copy your note, reload this page/);
+    assert.equal(spec.isError, true);
+  });
+
   test('with lastErrorMessage "boom" -> Extension error: boom', () => {
     const spec = mapSendOutcome({ kind: 'channel-dead', lastErrorMessage: 'boom' });
     assert.strictEqual(spec.message, 'Extension error: boom');
