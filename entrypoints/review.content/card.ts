@@ -442,6 +442,19 @@ function _doClose(onDismiss: () => void): void {
   onDismiss();
 }
 
+/** One id per open card, so pressing Send again after a lost reply is recognized. */
+const requestIds = new WeakMap<HTMLTextAreaElement, string>();
+
+function requestIdFor(textarea: HTMLTextAreaElement): string {
+  let id = requestIds.get(textarea);
+  if (id === undefined) {
+    // Not crypto.randomUUID: it does not exist on plain-http pages.
+    id = Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(16)).join('-');
+    requestIds.set(textarea, id);
+  }
+  return id;
+}
+
 /**
  * Execute the Send relay — copied from chip.ts wireSendButton (lines 336-373),
  * replacing the stub comment with textarea.value.trim().
@@ -471,6 +484,7 @@ function _doSend(
   const payload: AnnotationPayload = {
     mode: 'free',
     comment: textarea.value.trim(),
+    requestId: requestIdFor(textarea),
     page: {
       url: window.location.href,
       title: document.title,
@@ -1038,6 +1052,7 @@ function _doElementSend(
     const payload: AnnotationPayload = {
       mode: 'element',
       comment: textarea.value.trim(),
+      requestId: requestIdFor(textarea),
       page: {
         url: window.location.href,
         title: document.title,

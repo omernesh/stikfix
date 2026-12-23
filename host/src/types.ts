@@ -71,6 +71,11 @@ export interface AnnotationPayload {
    */
   gitSync?: boolean;
   /**
+   * Same value on every attempt to send one note, so a retry after a lost reply
+   * does not write it twice. Not persisted. Absent from older extensions.
+   */
+  requestId?: string;
+  /**
    * The project folder the switch is on for. The host syncs only if the note
    * belongs to it: extensions up to 1.7.1 switch sync on per host and send no
    * folder, which would cover folders the user never enabled. Never persisted.
