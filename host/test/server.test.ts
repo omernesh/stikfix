@@ -15,13 +15,15 @@ import type { AddressInfo } from 'node:net';
 import { createHostServer } from '../src/server.js';
 import { resolveConfig, ensureNotesDir } from '../src/config.js';
 import type { Config } from '../src/types.js';
-import type * as http from 'node:http';
+import * as http from 'node:http';
 
 // ---------------------------------------------------------------------------
 // Test fixture helpers
 // ---------------------------------------------------------------------------
 
 const TEST_TOKEN = 'test-token-fixed-abcdef1234567890';
+
+const EXTENSION_ORIGIN = 'chrome-extension://ccdfmbhdcafhmnnnfjpbhgebfkfgjgca';
 
 interface TestFixture {
   cfg: Config;
@@ -177,7 +179,7 @@ describe('stikfix-host server integration', () => {
   // OPTIONS preflight (HOST-10, D-05)
   // -------------------------------------------------------------------------
   it('OPTIONS /annotation returns 204 with CORS headers echoing Origin', async () => {
-    const testOrigin = 'http://localhost:5173';
+    const testOrigin = EXTENSION_ORIGIN;
     const res = await fetch(`${fixture.baseUrl}/annotation`, {
       method: 'OPTIONS',
       headers: {
@@ -201,10 +203,42 @@ describe('stikfix-host server integration', () => {
   });
 
   // -------------------------------------------------------------------------
+  // Web pages must not read the host's answers (project path and name)
+  // -------------------------------------------------------------------------
+  for (const origin of ['https://example.com', 'http://localhost:5173', 'null']) {
+    it(`a page at ${origin} gets no permission to read /status`, async () => {
+      const res = await fetch(`${fixture.baseUrl}/status`, { headers: { Origin: origin } });
+      assert.equal(res.headers.get('access-control-allow-origin'), null);
+      assert.equal(res.headers.get('access-control-allow-private-network'), null);
+    });
+  }
+
+  it('Firefox and local tools can still read /status', async () => {
+    const firefox = 'moz-extension://0f0e0d0c-0b0a-4a0b-8c0d-0e0f00010203';
+    const res = await fetch(`${fixture.baseUrl}/status`, { headers: { Origin: firefox } });
+    assert.equal(res.headers.get('access-control-allow-origin'), firefox);
+    const tool = await fetch(`${fixture.baseUrl}/status`);
+    assert.equal(((await tool.json()) as { root: string }).root, fixture.cfg.root);
+  });
+
+  it('a domain pointed at 127.0.0.1 is refused, localhost is not (DNS rebinding)', async () => {
+    const { port } = fixture.server.address() as AddressInfo;
+    const statusFor = (host: string) => new Promise<number>((resolve, reject) => {
+      http.get({ host: '127.0.0.1', port, path: '/status', headers: { Host: host } }, (r) => {
+        r.resume();
+        resolve(r.statusCode ?? 0);
+      }).on('error', reject);
+    });
+    assert.equal(await statusFor(`evil.example:${port}`), 403);
+    assert.equal(await statusFor(`127.0.0.1.evil.example:${port}`), 403);
+    assert.equal(await statusFor(`localhost:${port}`), 200);
+  });
+
+  // -------------------------------------------------------------------------
   // CORS headers on error responses (T-02-cors-readable / Pitfall 6)
   // -------------------------------------------------------------------------
   it('401 response includes CORS Allow-Origin header so browser can read error body', async () => {
-    const testOrigin = 'http://localhost:5173';
+    const testOrigin = EXTENSION_ORIGIN;
     const res = await fetch(`${fixture.baseUrl}/annotation`, {
       method: 'POST',
       headers: {
@@ -393,7 +427,7 @@ describe('Phase 6: GET /annotations route (HOST-14)', () => {
   it('GET /annotations includes CORS headers on 200 response', async () => {
     const pageUrl = 'http://localhost:5173/page';
     const res = await fetch(`${fixture.baseUrl}/annotations?url=${encodeURIComponent(pageUrl)}`, {
-      headers: { 'X-Stikfix-Token': TEST_TOKEN, 'Origin': 'http://localhost:5173' },
+      headers: { 'X-Stikfix-Token': TEST_TOKEN, 'Origin': EXTENSION_ORIGIN },
     });
     assert.equal(res.status, 200);
     assert.ok(res.headers.get('access-control-allow-origin'), 'should have CORS header');
@@ -402,7 +436,7 @@ describe('Phase 6: GET /annotations route (HOST-14)', () => {
   it('OPTIONS preflight includes PUT and DELETE in Access-Control-Allow-Methods (Pitfall 4)', async () => {
     const res = await fetch(`${fixture.baseUrl}/annotations`, {
       method: 'OPTIONS',
-      headers: { 'Origin': 'http://localhost:5173', 'Access-Control-Request-Method': 'GET' },
+      headers: { 'Origin': EXTENSION_ORIGIN, 'Access-Control-Request-Method': 'GET' },
     });
     assert.equal(res.status, 204);
     const methods = res.headers.get('access-control-allow-methods') ?? '';
@@ -787,7 +821,7 @@ describe('FIX-1: GET /screenshot route', () => {
   it('GET /screenshot includes CORS headers (Pitfall 6)', async () => {
     const res = await fetch(
       `${fixture.baseUrl}/screenshot?serial=0001&file=${encodeURIComponent('0001-20260601-120000+1.png')}`,
-      { headers: { 'X-Stikfix-Token': TEST_TOKEN, 'Origin': 'http://localhost:5173' } }
+      { headers: { 'X-Stikfix-Token': TEST_TOKEN, 'Origin': EXTENSION_ORIGIN } }
     );
     assert.equal(res.status, 200);
     assert.ok(res.headers.get('access-control-allow-origin'), 'should have CORS header');
