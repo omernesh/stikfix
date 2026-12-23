@@ -304,7 +304,7 @@ export function main(): void {
   } catch {
     // Config missing — respond with a structured error so the SW gets {ok:false}
     // rather than Chrome reporting "native host exited unexpectedly"
-    sendNativeMessage({ type: 'ERROR', error: 'Config not found. Run: npx stikfix init' });
+    sendNativeMessage({ type: 'ERROR', error: 'Config not found. Run: npx --yes stikfix@latest init' });
     process.exit(1);
   }
 
