@@ -352,7 +352,7 @@ if (subcommand === 'init') {
   }
   console.log('');
   console.log('  3. Open your app, click the stikfix icon and "Enter Review Mode".');
-  console.log('     Pairing happens by itself. If it did not, click "Pair with host" there.');
+  console.log('     Pairing happens by itself. If it did not, the popup says what to do.');
   console.log('');
   console.log('  Extension ID: ' + extensionId);
   console.log('');
