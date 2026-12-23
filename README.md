@@ -60,6 +60,7 @@ No cloud. No accounts. No sign-up. Everything stays on `127.0.0.1` — **your co
    - **Custom** — pick components (the host; which browsers get the extension) and tasks (run-on-startup, desktop shortcut) individually, and choose your notes folder.
 4. The wizard finishes with a **post-install health check** that verifies the host binds, native messaging is registered, the browser force-install policy is set, and the notes folder is writable.
 5. Open Chrome/Edge/Brave — the extension is already there, next time the browser starts. You'll see **"Installed by your organization"** next to it; that's expected and correct for a self-hosted extension. It's force-installed via enterprise policy (`ExtensionInstallForcelist`) pointed at a self-hosted update manifest, not a Chrome Web Store listing.
+   **Extension not there?** Chrome and Edge accept policy installs from outside their stores only on Windows PCs that are joined to a company domain or enrolled in browser management. On any other PC, load it once by hand: open `chrome://extensions`, turn on **Developer mode** (and leave it on), click **Load unpacked** and pick `C:\Program Files\Stikfix\extension`. It updates itself from then on.
 6. Open your app, click **Enter Review Mode**, and start dropping notes.
 
 The installer ships **`stikfix-host.exe`**, a self-contained binary — no Node.js needs to be installed on the machine. Re-run the health check anytime with `stikfix-host.exe doctor`, or the **"Stikfix Health Check"** shortcut it adds to the Start menu. To remove everything — host, browser policy entry, startup entry, native-messaging registration — use Windows **Add or remove programs**.
@@ -70,7 +71,8 @@ For advanced use or troubleshooting, the same binary takes subcommands directly:
 
 stikfix keeps itself current with **no reinstalling by hand**:
 
-- **Extension** — auto-updates silently. The installer registers a self-hosted update manifest via enterprise policy, so Chrome/Edge/Brave pull new versions on their own, exactly like a Web Store extension.
+- **Extension, installed by the browser** — updates itself. It looks for a new release when the browser starts and every hour, and installs it as soon as no note is open, so an update never costs you text you are typing.
+- **Extension, loaded by hand** — the browser never updates these copies, but stikfix does: when newer files appear in the folder you loaded, it reloads itself. With the Windows installer that happens when you click the tray update; from source, after `git pull` and `npm run build`. The popup shows your version and tells you when a newer one is out.
 - **Host** — checks GitHub for a newer release on startup and every ~6 hours. When one is available, the **system-tray icon** shows an *update available* balloon and an **Update Stikfix (vX.Y.Z)** item in its right-click menu. Click it and stikfix downloads the new installer, **verifies its SHA-256**, and runs it (one Windows permission prompt) to replace and restart the host — your notes folder and settings are preserved.
 
 The **system-tray icon** is also your at-a-glance host status: green when the host is running, and its menu lets you open the notes folder, stop the host, or apply a pending update.
@@ -98,7 +100,7 @@ This turnkey installer:
 
 #### 2. Load the extension
 
-On the developer path the extension is loaded **unpacked** (a Chrome Web Store listing is coming next — the Windows installer above already force-installs it automatically, so unpacked loading isn't needed there):
+On the developer path the extension is loaded **unpacked** (a Chrome Web Store listing is coming next — with the Windows installer, load the folder it installs instead, if your browser needs it):
 
 1. Open `chrome://extensions` (or `edge://extensions`).
 2. Turn on **Developer mode**.
@@ -130,7 +132,7 @@ Open your app, click **Enter Review Mode**, and start dropping notes. The first 
 - **Live updates** — while Review Mode is on, pins and the panel refresh on their own (~4s, only when the tab is visible) as the agent writes replies and resolves notes. No manual reload.
 - **Per-origin project routing** — the first note on a new site opens an OS folder picker; after that, every tab routes to the right project's `notes/` folder automatically. No per-note picking.
 - **Cross-browser host** — one `npx stikfix init` registers Chrome and Edge in a single pass. On Windows, the one-click installer does this (and the browser-side install) for you.
-- **Self-updating** — the browser extension auto-updates via enterprise policy; the Windows host checks GitHub and offers a **SHA-256-verified, one-click update** from its system-tray icon (which also shows live running/stopped status). See [Staying up to date](#staying-up-to-date).
+- **Self-updating** — the browser extension updates itself, never while a note is open; the Windows host checks GitHub and offers a **SHA-256-verified, one-click update** from its system-tray icon (which also shows live running/stopped status). See [Staying up to date](#staying-up-to-date).
 - **The `review-notes` AI skill** — the portable agent half of the loop (see below).
 
 ## How notes reach your AI

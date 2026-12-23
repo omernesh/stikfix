@@ -21,6 +21,7 @@
 
 import { SFX_LIST_ANNOTATIONS, SFX_EDIT_ANNOTATION, SFX_DELETE_ANNOTATION, SFX_GET_SCREENSHOT } from '../../lib/types.js';
 import { computePinPosition } from '../../lib/pin-position.js';
+import { mapSendOutcome } from '../../lib/error-toast.js';
 
 // ---------------------------------------------------------------------------
 // PinDescriptor — mirrors host GET /annotations response shape
@@ -549,6 +550,11 @@ export function openPinCard(
     saveBtn.addEventListener('click', () => {
       const newText = textarea.value.trim();
       if (!newText) return;
+      if (!chrome.runtime?.id) {
+        const gone = { kind: 'channel-dead', lastErrorMessage: 'Extension context invalidated' } as const;
+        showToastFn(mapSendOutcome(gone).message, true);
+        return;
+      }
 
       saveBtn.disabled = true;
       saveBtn.textContent = 'Saving…';

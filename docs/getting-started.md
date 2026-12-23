@@ -86,7 +86,7 @@ Drop more notes, repeat. Pins update live as the agent works — no reload neede
 
 ![Notes panel](media/05-panel.png)
 
-**Auto-update & system tray** — the extension updates itself via Chrome policy; the host offers a SHA-256-verified one-click update from its tray icon.
+**Auto-update & system tray** — the extension updates itself; the host offers a SHA-256-verified one-click update from its tray icon.
 
 ![Auto-update](media/07-tray-update.png)
 
@@ -110,7 +110,7 @@ Under the hood, it works through unread notes **oldest-first**, applies each fix
 
 ## Staying current
 
-- **Extension** — auto-updates silently via the browser's enterprise policy, exactly like a Web Store extension.
+- **Extension** — looks for a new release every hour and installs it by itself, never while a note is open. A copy you loaded by hand reloads itself once the files in its folder are newer, which the tray update takes care of on Windows.
 - **Host** — checks GitHub every ~6 hours. When a new version lands, the tray icon offers **Update Stikfix (vX.Y.Z)** — one click downloads the installer, **verifies its SHA-256**, and applies it. Your notes folder and settings are preserved.
 
 ## Privacy

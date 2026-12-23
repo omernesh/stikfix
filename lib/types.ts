@@ -26,6 +26,8 @@ export interface HostEntry {
   token: string | null;
   /** Absolute project root from /status; absent on entries saved by older versions. */
   root?: string;
+  /** Newest published stikfix version the host knows of. */
+  latestVersion?: string;
   /**
    * Display-only label. Set when a folder-mapped origin is served by another
    * project's host, so the UI names the folder rather than that host.
@@ -93,6 +95,8 @@ export const SFX_MSG = {
   // changeInfo.url, no document reload) on a review-mode tab and notifies the
   // live content script so it can re-scope pins + chip route to the new URL.
   URL_CHANGED: 'SFX_URL_CHANGED',
+  // The popup asks for the update state; it also starts a check.
+  GET_UPDATE: 'SFX_GET_UPDATE',
 } as const;
 
 export type SfxMsgType = (typeof SFX_MSG)[keyof typeof SFX_MSG];
@@ -244,7 +248,8 @@ export type SfxMessage =
   | MsgPairNative
   | MsgPickFolder
   | MsgListRecent
-  | MsgStartHost;
+  | MsgStartHost
+  | { type: typeof SFX_MSG.GET_UPDATE };
 
 // ---------------------------------------------------------------------------
 // Response shapes
