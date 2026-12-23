@@ -100,13 +100,18 @@ begin
   Result := (Base <> '') and FileExists(AddBackslash(Base) + SubPath);
 end;
 
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+{ Best-effort: stop any running host so its exe can be overwritten or deleted. Nonzero
+  result (not running) is fine and ignored. Setup and uninstall are elevated, so they can. }
+procedure StopHost();
 var
   ResultCode: Integer;
 begin
-  { Best-effort: stop any running host so its exe can be overwritten. Nonzero
-    result (not running) is fine and ignored. Elevated installer can taskkill. }
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM stikfix-host.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  StopHost();
   Result := '';
 end;
 
@@ -323,6 +328,7 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then
   begin
+    StopHost();
     RemoveFromAllBrowsers('{#ExtId}');
     RemoveFromAllBrowsers('{#RetiredExtId}');
   end;

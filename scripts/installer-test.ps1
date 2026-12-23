@@ -12,8 +12,10 @@ $app = "$env:ProgramFiles\Stikfix"
 $newId = (Get-Content "$root\.keys\extension-id.txt" -Raw).Trim()
 $oldId = 'ccdfmbhdcafhmnnnfjpbhgebfkfgjgca'
 $otherEntry = 'aaaabbbbccccddddeeeeffffgggghhhh;https://example.com/update.xml'
-$policies = 'Google\Chrome', 'Microsoft\Edge', 'BraveSoftware\Brave' |
+# Setup only adds the extension to browsers it finds; the GitHub runners have these two.
+$policies = 'Google\Chrome', 'Microsoft\Edge' |
   ForEach-Object { "HKLM:\SOFTWARE\Policies\$_\ExtensionInstallForcelist" }
+$bravePolicy = 'HKLM:\SOFTWARE\Policies\BraveSoftware\Brave\ExtensionInstallForcelist'
 $script:failed = 0
 
 function Check([string] $what, [bool] $ok) {
@@ -75,6 +77,7 @@ foreach ($key in $policies) {
   Check "new extension once in $key" (@($entries -like "$newId;*").Count -eq 1)
   Check "old extension gone from $key" (-not ($entries -like "$oldId;*"))
 }
+Check 'nothing added for Brave, which is not installed' (-not (Get-Entries $bravePolicy))
 Check "the other extension's entry is still there" ((Get-Entries $policies[0]) -contains $otherEntry)
 Check "the $Version host runs" ((Get-HostVersion) -eq $Version)
 Check-Program "$app\stikfix-host.exe"
@@ -90,6 +93,7 @@ Invoke-Setup "$app\unins000.exe"
 foreach ($try in 1..30) { if (Test-Path "$app\unins000.exe") { Start-Sleep 1 } }
 foreach ($key in $policies) { Check "no stikfix entry in $key" (-not ((Get-Entries $key) -match "^($newId|$oldId);")) }
 Check "the other extension's entry is still there" ((Get-Entries $policies[0]) -contains $otherEntry)
+Check 'the host is stopped' (-not (Get-Process stikfix-host -ErrorAction SilentlyContinue))
 Check 'the host program is gone' (-not (Test-Path "$app\stikfix-host.exe"))
 Check 'the note is untouched' ((Get-Content "$notes\notes\0001-test.md") -eq 'keep me')
 
