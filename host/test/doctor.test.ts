@@ -75,23 +75,32 @@ describe('describeForcelist', () => {
   const now = `${STABLE_EXTENSION_ID};${url}`;
   const old = `${RETIRED_EXTENSION_ID};${url}`;
 
-  test('passes when only the current extension is listed', () => {
-    assert.deepStrictEqual(describeForcelist(['other;x', now], STABLE_EXTENSION_ID), {
-      status: 'pass',
-      line: `OK (update_url=${url})`,
-    });
+  const key = 'HKCU\\Software\\Policies';
+  const describeLists = (machine: string[], user: string[] = []) =>
+    describeForcelist(machine, user, STABLE_EXTENSION_ID, key);
+
+  test('passes when only the current extension is listed, in either list', () => {
+    const ok = { status: 'pass', line: `OK (update_url=${url})` };
+    assert.deepStrictEqual(describeLists(['other;x', now]), ok);
+    assert.deepStrictEqual(describeLists(['other;x'], [now]), ok);
   });
 
-  test('warns about the old extension, alone or beside the new one', () => {
-    for (const entries of [[old], [old, now], [now, old]]) {
-      const { status, line } = describeForcelist(entries, STABLE_EXTENSION_ID);
+  test('the installer clears the old extension from the machine list', () => {
+    for (const machine of [[old], [old, now], [now, old]]) {
+      const { status, line } = describeLists(machine);
       assert.strictEqual(status, 'warn');
       assert.match(line, /old extension .* run the latest installer/);
     }
   });
 
+  test("an old entry in the user's own list has to be deleted by hand", () => {
+    const { status, line } = describeLists([now], [old]);
+    assert.strictEqual(status, 'warn');
+    assert.ok(line.endsWith(`delete its entry in ${key}`), line);
+  });
+
   test('warns when it is not listed', () => {
-    assert.strictEqual(describeForcelist(['other;x'], STABLE_EXTENSION_ID).status, 'warn');
+    assert.strictEqual(describeLists(['other;x']).status, 'warn');
   });
 });
 

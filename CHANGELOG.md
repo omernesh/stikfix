@@ -5,7 +5,7 @@ All notable changes to **stikfix** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.8.0] - 2026-12-23
 
 ### Upgrading from 1.7.1 or older
 **Run the Windows installer once** (or click the update in the tray icon, which does the same). The extension has a new ID, because the key that signed the old one was lost. Browsers treat it as a different extension, so the old one cannot update itself to it.
@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pairing happens by itself.
 - **Set these again:** "Sync notes to git" (it starts switched off), the folder for each site (you are asked at the first note), the hints setting, and the toolbar pin.
 - **Loaded the extension by hand?** Remove the old one on the extensions page, then load the new folder. If you use `npx stikfix`, run `npx --yes stikfix@latest init --root <your project>` again so the new extension can pair.
+- **Smart App Control will probably block the installer** and `stikfix-host.exe` on PCs where it is on, because our programs are not signed yet. On those PCs, use the [developer path](README.md#developer-path-macos-linux-or-from-source-on-windows), which runs on Node.js instead.
 
 ### Added
 - **The extension updates itself.** It looks for a new release when the browser starts and every hour, and installs it as soon as no note is open. A copy loaded by hand reloads itself when the files in its folder are newer. Pages in Review Mode carry on after an update.

@@ -216,13 +216,13 @@ begin
     Result := '--no-startup';
 end;
 
-{ Write the force-install policy value without clobbering unrelated entries. }
+{ Force-install entries look like <extension id>;<update url>. }
 function IsEntryFor(const Data, Id: String): Boolean;
 begin
   Result := Copy(Data, 1, Length(Id) + 1) = Id + ';';
 end;
 
-{ Force-install our extension. The entry of the retired ID is overwritten in place, so
+{ Force-install our extension and leave other entries alone. The entry of the retired ID is overwritten in place, so
   the numbering of the list keeps no gap. }
 procedure WriteForcelistPolicy(RootKey: Integer; const SubKey: String);
 var

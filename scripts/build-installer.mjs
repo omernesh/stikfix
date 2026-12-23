@@ -62,6 +62,8 @@ function findISCC() {
     'C:\\ProgramData\\chocolatey\\bin\\ISCC.exe',
     'C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe',
     'C:\\Program Files\\Inno Setup 6\\ISCC.exe',
+    // Installed for the current user only.
+    join(process.env.LOCALAPPDATA ?? '', 'Programs', 'Inno Setup 6', 'ISCC.exe'),
   ];
   for (const c of candidates) {
     if (existsSync(c)) return c;

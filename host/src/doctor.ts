@@ -382,21 +382,30 @@ function checkForcelistForBrowser(
   }
 
   const suffix = FORCELIST_REG_KEY_SUFFIX[browser];
-  const values = [...queryRegValuesAt(`HKLM\\${suffix}`), ...queryRegValuesAt(`HKCU\\${suffix}`)];
-  const { status, line } = describeForcelist(values.map((v) => v.data), extensionId);
+  const machine = queryRegValuesAt(`HKLM\\${suffix}`).map((v) => v.data);
+  const user = queryRegValuesAt(`HKCU\\${suffix}`).map((v) => v.data);
+  const { status, line } = describeForcelist(machine, user, extensionId, `HKCU\\${suffix}`);
   return { installed: true, status, line: `${BROWSER_LABEL[browser]}: ${line}` };
 }
 
-/** What one browser's force-install list says about stikfix. Pure, for tests. */
-export function describeForcelist(entries: string[], extensionId: string): { status: CheckStatus; line: string } {
-  const has = (id: string) => entries.find((entry) => entry.startsWith(`${id};`));
-  if (extensionId !== RETIRED_EXTENSION_ID && has(RETIRED_EXTENSION_ID)) {
-    return {
-      status: 'warn',
-      line: `the old extension (${RETIRED_EXTENSION_ID}) is still force-installed and gets no updates — run the latest installer`,
-    };
+/**
+ * What one browser's force-install lists say about stikfix. Pure, for tests.
+ * The installer only manages the machine-wide list, so an old entry in the user's own
+ * list has to be deleted by hand.
+ */
+export function describeForcelist(
+  machine: string[],
+  user: string[],
+  extensionId: string,
+  userKey: string,
+): { status: CheckStatus; line: string } {
+  const find = (entries: string[], id: string) => entries.find((entry) => entry.startsWith(`${id};`));
+  if (extensionId !== RETIRED_EXTENSION_ID) {
+    const old = `the old extension (${RETIRED_EXTENSION_ID}) is still force-installed and gets no updates`;
+    if (find(machine, RETIRED_EXTENSION_ID)) return { status: 'warn', line: `${old} — run the latest installer` };
+    if (find(user, RETIRED_EXTENSION_ID)) return { status: 'warn', line: `${old} — delete its entry in ${userKey}` };
   }
-  const entry = has(extensionId);
+  const entry = find([...machine, ...user], extensionId);
   if (!entry) {
     return { status: 'warn', line: 'extension not force-installed — run the installer or load unpacked' };
   }
