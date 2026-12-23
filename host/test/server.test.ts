@@ -474,31 +474,31 @@ describe('Phase 6: PUT /annotation/<serial> route (HOST-15)', () => {
     assert.ok(content.includes('status: unread'), 'status should be re-marked unread');
   });
 
-  it('PUT /annotation/<serial> with >12MB body is rejected (HOST-11/T-06-03)', async () => {
-    // A >12MB body must be rejected. The host calls req.destroy() which may reset the
-    // TCP connection before the 413 response is readable by the client — either outcome
-    // (413 status OR connection reset error) proves the payload was rejected.
-    const bigBody = JSON.stringify({ comment: 'x'.repeat(13 * 1024 * 1024) });
-    let status: number | null = null;
-    try {
+  it('PUT /annotation/<serial> without a comment is a 400 and leaves the note alone', async () => {
+    const { readFileSync } = await import('node:fs');
+    const file = join(fixture.cfg.notesDir, '0001-20260603-100000.md');
+    const before = readFileSync(file, 'utf8');
+    for (const body of ['{}', 'null', '{"comment":5}']) {
       const res = await fetch(`${fixture.baseUrl}/annotation/0001`, {
         method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Stikfix-Token': TEST_TOKEN,
-        },
-        body: bigBody,
+        headers: { 'Content-Type': 'application/json', 'X-Stikfix-Token': TEST_TOKEN },
+        body,
       });
-      status = res.status;
-    } catch {
-      // Connection reset (ECONNRESET) — req.destroy() closed the socket. This is
-      // acceptable: the request was rejected. status remains null.
+      assert.equal(res.status, 400, body);
     }
-    // If we got a response, it must be 413
-    if (status !== null) {
-      assert.equal(status, 413, `Expected 413 for oversized body, got ${status}`);
-    }
-    // If status is null, the connection was reset — payload was rejected (acceptable)
+    assert.equal(readFileSync(file, 'utf8'), before);
+  });
+
+  it('PUT /annotation/<serial> with >12MB body is rejected (HOST-11/T-06-03)', async () => {
+    // The client must be able to READ the 413 — a connection reset would show up
+    // as "host unreachable" and hide the real reason.
+    const bigBody = JSON.stringify({ comment: 'x'.repeat(13 * 1024 * 1024) });
+    const res = await fetch(`${fixture.baseUrl}/annotation/0001`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'X-Stikfix-Token': TEST_TOKEN },
+      body: bigBody,
+    });
+    assert.equal(res.status, 413);
   });
 });
 
@@ -612,7 +612,6 @@ describe('concurrent POST /annotation serial integrity (REL-02/SC-2)', () => {
 // ---------------------------------------------------------------------------
 // D-04 / REL-03 / SC-3: POST /annotation payload-size backstop
 // Proves host enforces 12 MB cap: 11.9 MB succeeds, 12 MB+1 is rejected.
-// ECONNRESET-tolerant: req.destroy() may race the 413 write (Pitfall 2).
 // ---------------------------------------------------------------------------
 
 describe('POST /annotation payload-size backstop (REL-03/SC-3)', () => {
@@ -667,7 +666,7 @@ describe('POST /annotation payload-size backstop (REL-03/SC-3)', () => {
     assert.equal(body.ok, true, `Expected ok:true for 11.9 MB body, got ${JSON.stringify(body)}`);
   });
 
-  it('POST /annotation with >12 MB body is rejected (413 or ECONNRESET) (REL-03/SC-3)', async () => {
+  it('POST /annotation with >12 MB body is rejected with a readable 413 (REL-03/SC-3)', async () => {
     // Build a >12 MB JSON body via chunked string construction (no single giant allocation).
     // Use a comment padded to make total JSON just over 12 MB + 1 byte.
     const MAX_BODY = 12 * 1024 * 1024;
@@ -702,29 +701,12 @@ describe('POST /annotation payload-size backstop (REL-03/SC-3)', () => {
       `oversize test body unexpectedly <= 12 MB`
     );
 
-    // ECONNRESET-tolerant: req.destroy() may reset the TCP connection before
-    // the 413 response is readable by the client — mirror the existing PUT
-    // oversize tolerance at server.test.ts:477-502.
-    let status: number | null = null;
-    try {
-      const res = await fetch(`${fixture.baseUrl}/annotation`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Stikfix-Token': TEST_TOKEN,
-        },
-        body: bigBody,
-      });
-      status = res.status;
-    } catch {
-      // Connection reset (ECONNRESET) — req.destroy() closed the socket before
-      // the 413 could be flushed. This is acceptable: request was rejected.
-      // status remains null.
-    }
-    // If we got a response, it must be 413; a connection reset is equally valid.
-    if (status !== null) {
-      assert.equal(status, 413, `Expected 413 for oversized POST body, got ${status}`);
-    }
+    const res = await fetch(`${fixture.baseUrl}/annotation`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Stikfix-Token': TEST_TOKEN },
+      body: bigBody,
+    });
+    assert.equal(res.status, 413);
   });
 });
 

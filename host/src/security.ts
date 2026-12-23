@@ -10,6 +10,7 @@ import { resolve, sep } from 'node:path';
 import type { IncomingMessage } from 'node:http';
 
 const MAX_BODY = 12 * 1024 * 1024; // 12 MB hard cap (D-04)
+const DRAIN_LIMIT = 4 * MAX_BODY; // stop reading an oversized body here
 
 // ---------------------------------------------------------------------------
 // Token auth (HOST-05, T-02-auth, T-02-timing)
@@ -36,34 +37,34 @@ export function checkToken(req: Pick<IncomingMessage, 'headers'>, expectedToken:
 // ---------------------------------------------------------------------------
 
 /**
- * Accumulate request body as a string with a hard 12 MB cap.
- * Calls req.destroy() + rejects with statusCode 413 if cap is exceeded (Pattern 3).
+ * Accumulate the request body as a string, rejecting with statusCode 413 past 12 MB.
+ *
+ * The rest of an oversized body is discarded, not cut off: destroying the socket
+ * at the cap would reset the connection before the client could read the 413, and
+ * the user would see "host unreachable" instead of the real reason. A body that
+ * keeps going past DRAIN_LIMIT is not a real note — drop the connection.
  */
 export function readBody(req: Pick<IncomingMessage, 'on' | 'destroy'>): Promise<string> {
   return new Promise((resolve2, reject) => {
     const chunks: Buffer[] = [];
     let total = 0;
-    let rejected = false;
 
     req.on('data', (chunk: Buffer) => {
-      if (rejected) return;
       total += chunk.length;
-      if (total > MAX_BODY) {
-        rejected = true;
-        req.destroy();
-        reject(Object.assign(new Error('Payload Too Large'), { statusCode: 413 }));
+      if (total <= MAX_BODY) {
+        chunks.push(chunk);
         return;
       }
-      chunks.push(chunk);
+      chunks.length = 0;
+      reject(Object.assign(new Error('Payload Too Large'), { statusCode: 413 }));
+      if (total > DRAIN_LIMIT) req.destroy();
     });
 
     req.on('end', () => {
-      if (!rejected) resolve2(Buffer.concat(chunks).toString('utf8'));
+      if (total <= MAX_BODY) resolve2(Buffer.concat(chunks).toString('utf8'));
     });
 
-    req.on('error', (err: Error) => {
-      if (!rejected) reject(err);
-    });
+    req.on('error', reject);
   });
 }
 

@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Editing a note keeps all of it.** The editor was filled with only the first line, so saving a longer note deleted the rest, and saving an element note also deleted its element context.
 - **One damaged note no longer hides every pin**, and notes saved with Windows line endings are shown and editable.
 - Note numbers past 9999 work.
+- **A note that is too large now says so** instead of "host unreachable", and a malformed edit request can no longer blank a note.
 
 ## [1.7.1] - 2026-07-18
 
