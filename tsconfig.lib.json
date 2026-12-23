@@ -13,6 +13,7 @@
   "include": [
     "lib/types.ts",
     "lib/path-utils.ts",
+    "lib/git-sync-prefs.ts",
     "lib/host-match.ts",
     "lib/relay.ts",
     "lib/routing.ts",

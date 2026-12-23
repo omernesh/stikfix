@@ -66,8 +66,8 @@ export interface AnnotationPayload {
   targetDir?: string;
   /**
    * Opt-in git-sync (per-send). When true, the host commits ONLY the notes/
-   * folder and pushes AFTER the 200 is sent — non-blocking. Combined with the
-   * CLI/machine default cfg.gitSync via OR: a note is synced if either is true.
+   * folder and pushes AFTER the 200 is sent — non-blocking. The host's own
+   * --git-sync setting has the same effect, for its own project only.
    */
   gitSync?: boolean;
 }
