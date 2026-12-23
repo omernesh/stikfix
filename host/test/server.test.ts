@@ -286,6 +286,17 @@ describe('stikfix-host server integration', () => {
       assert.notEqual(b.file, a.file);
     });
 
+    it('a screenshot replaced between attempts is written; the same one is not repeated', async () => {
+      const shot = (tail: string) => ({
+        requestId: 'r4', screenshots: [{ kind: '+1', mime: 'image/png', dataUrl: `data:image/png;base64,iVBORw0KGgo${tail}` }],
+      });
+      const [a, same, replaced] = [await post(shot('=')), await post(shot('=')), await post(shot('AAAA='))];
+      assert.equal(a.status, 200);
+      assert.equal(same.file, a.file);
+      assert.equal(replaced.status, 200);
+      assert.notEqual(replaced.file, a.file);
+    });
+
     it('a failed attempt is not remembered', async () => {
       const shot = (dataUrl: string) => ({ requestId: 'r3', screenshots: [{ kind: '+1', mime: 'image/png', dataUrl }] });
       assert.equal((await post(shot('data:image/png;base64,AAAA'))).status, 400);
