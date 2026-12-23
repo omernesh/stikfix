@@ -82,7 +82,7 @@ The **system-tray icon** is also your at-a-glance host status: green when the ho
 
 ### Developer path (macOS, Linux, or from source on Windows)
 
-Everything the Windows installer automates above, you can also do by hand — this is the path for macOS/Linux, or for building and loading the extension from source.
+Everything the Windows installer automates above, you can also do by hand — this is the path for macOS/Linux, for Windows PCs that block the installer, or for building and loading the extension from source.
 
 #### 1. Install the host (one command)
 
@@ -95,29 +95,23 @@ This turnkey installer:
 - registers the secure native-messaging host for **Chrome and Edge** (user-level, no admin rights),
 - writes a small config pointing at your project,
 - creates a **"Stikfix Host" launcher on your Desktop** so you can start the backend with a double-click — no terminal babysitting,
-- prints your stable **extension ID** (you never copy-paste a token).
+- puts the ready-built extension in **`stikfix-extension`** in your home folder.
 
-> **Keep it current:** re-run `npx --yes stikfix@latest init --root /path/to/your/project` anytime to update the host.
+> **Keep it current:** re-run `npx --yes stikfix@latest init --root /path/to/your/project` anytime to update the host and the extension. The loaded extension then reloads itself.
 
-#### 2. Load the extension
+#### 2. Start the host
 
-On the developer path the extension is loaded **unpacked** (a Chrome Web Store listing is coming next — with the Windows installer, load the folder it installs instead, if your browser needs it):
+Double-click the **Stikfix Host** launcher on your Desktop. Double-clicking again is safe (it won't launch a second copy). The host listens on a port in the `39240–39260` range; the extension discovers it automatically.
+
+#### 3. Load the extension
 
 1. Open `chrome://extensions` (or `edge://extensions`).
-2. Turn on **Developer mode**.
-3. Click **Load unpacked** and pick the **`.output/chrome-mv3/`** folder from this repo.
+2. Turn on **Developer mode**, and leave it on.
+3. Click **Load unpacked** and pick the **`stikfix-extension`** folder in your home folder. If you build from source, pick `.output/chrome-mv3/` in this repo instead (see [Development](#development)).
 
-The loaded ID matches what the installer printed — nothing to type. (Building `.output/chrome-mv3/` from source is covered under [Development](#development).)
+With the host running, the extension pairs with it by itself. If it didn't, open the stikfix popup and click **Pair with host**. You never see or paste a token.
 
-#### 3. Start the backend
-
-Double-click the **Stikfix Host** launcher on your Desktop. That's it — no commands, and double-clicking again is safe (it won't launch a second copy). The host listens on a port in the `39240–39260` range; the extension discovers it automatically.
-
-#### 4. Pair in one click
-
-Open the stikfix popup in your toolbar and hit **Pair with host**. The token is handed over automatically through the OS native-messaging channel — you never see it, never paste it. Pair once and it stays paired, even after restarts.
-
-#### 5. Drop a note
+#### 4. Drop a note
 
 Open your app, click **Enter Review Mode**, and start dropping notes. The first note on a new site opens an **OS folder picker** so you can choose where that origin's notes live; it's remembered after that. When you're ready, tell your AI agent **"read my notes."**
 

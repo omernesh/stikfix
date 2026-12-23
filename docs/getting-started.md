@@ -42,16 +42,16 @@ Same destination, by hand — this is the path for macOS, Linux, or building the
 npx stikfix init --root /path/to/your/project
 ```
 
-One command registers the native-messaging host for Chrome and Edge, writes config pointing at your project, drops a **"Stikfix Host" launcher on your Desktop**, prints your stable **extension ID**, and auto-installs the **review-notes** skill (`--no-skill` to skip it).
+One command registers the native-messaging host for Chrome and Edge, writes config pointing at your project, drops a **"Stikfix Host" launcher on your Desktop**, puts the extension in `stikfix-extension` in your home folder, and auto-installs the **review-notes** skill (`--no-skill` to skip it).
 
-**2. Load the extension:**
+**2. Start the host:** double-click the **Stikfix Host** Desktop launcher. Double-clicking again is safe — it won't spawn a duplicate.
 
-1. Open `chrome://extensions` (or `edge://extensions`) and turn on **Developer mode**.
-2. Click **Load unpacked** and pick `.output/chrome-mv3/` from this repo.
+**3. Load the extension:**
 
-**3. Start the host:** double-click the **Stikfix Host** Desktop launcher. Double-clicking again is safe — it won't spawn a duplicate.
+1. Open `chrome://extensions` (or `edge://extensions`) and turn on **Developer mode**. Leave it on.
+2. Click **Load unpacked** and pick the `stikfix-extension` folder in your home folder. From source, pick `.output/chrome-mv3/` in this repo instead.
 
-**4. Pair:** open the popup and click **Pair with host**. The token moves over native messaging automatically — you never see it, never paste it.
+The extension pairs with the running host by itself. If it didn't, open the popup and click **Pair with host**.
 
 ![The popup](media/06-popup.png)
 

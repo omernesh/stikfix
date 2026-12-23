@@ -20,6 +20,7 @@ import { createInterface } from 'node:readline';
 import { registerNativeHost, createLauncherFiles, registerStartup, unregisterStartup, teardownHost, DEFAULT_GECKO_ID } from '../host/src/bootstrap/register.js';
 import type { TargetBrowser } from '../host/src/bootstrap/register.js';
 import { STABLE_EXTENSION_ID, MANIFEST_PUBLIC_KEY } from '../host/src/extension-id.js';
+import { installExtension, removeExtension } from './extension-install.js';
 import { installReviewNotesSkill, removeReviewNotesSkill } from './skill-install.js';
 // esbuild inlines this file's text via `--loader:.md=text` (build:host-bin);
 // tsc sees it as `string` through the ambient `*.md` module decl (bin/md-text.d.ts).
@@ -303,17 +304,7 @@ if (subcommand === 'init') {
   console.log('');
   console.log('--- Next steps (no terminal required after these) ---');
   console.log('');
-  if (isFirefox) {
-    console.log('  1. Load the extension (temporary add-on):');
-    console.log('       about:debugging#/runtime/this-firefox  →  Load Temporary Add-on…');
-    console.log('       Pick: ' + resolve(join(browserOutputDir, 'manifest.json')));
-  } else {
-    console.log('  1. Load the extension (unpacked):');
-    console.log('       chrome://extensions  →  Developer mode ON  →  Load unpacked');
-    console.log('       Folder: ' + resolve(browserOutputDir));
-  }
-  console.log('');
-  console.log('  2. Start the backend — double-click the desktop launcher:');
+  console.log('  1. Start the host — double-click the desktop launcher:');
 
   if (process.platform === 'win32') {
     // createLauncherFiles resolves the REAL Desktop folder (OneDrive Known
@@ -338,8 +329,30 @@ if (subcommand === 'init') {
   }
 
   console.log('');
-  console.log('  3. Open the extension popup and click "Pair with host".');
-  console.log('     The token is delivered automatically — no copy-paste needed.');
+  // A source checkout loads its own build output, so that a rebuild is picked up.
+  const fromSource = existsSync(join(projectRoot, 'wxt.config.ts'));
+  const extension =
+    isFirefox || fromSource
+      ? { ok: true as const, path: resolve(browserOutputDir) }
+      : installExtension(homedir(), chromeOutputDir);
+  if (!extension.ok) {
+    console.error('  [warn] The extension was not copied to ' + extension.path + ': ' + extension.error);
+  } else if (!existsSync(join(extension.path, 'manifest.json'))) {
+    console.log('  2. Build the extension from source, then load it:');
+    console.log('       https://github.com/omernesh/stikfix#development');
+  } else if (isFirefox) {
+    console.log('  2. Load the extension (temporary add-on):');
+    console.log('       about:debugging#/runtime/this-firefox  →  Load Temporary Add-on…');
+    console.log('       Pick: ' + join(extension.path, 'manifest.json'));
+  } else {
+    console.log('  2. Load the extension:');
+    console.log('       chrome://extensions  →  Developer mode ON  →  Load unpacked');
+    console.log('       Folder: ' + extension.path);
+    console.log('       Already loaded from there? It updates itself.');
+  }
+  console.log('');
+  console.log('  3. Open your app, click the stikfix icon and "Enter Review Mode".');
+  console.log('     Pairing happens by itself. If it did not, click "Pair with host" there.');
   console.log('');
   console.log('  Extension ID: ' + extensionId);
   console.log('');
@@ -387,6 +400,8 @@ if (subcommand === 'init') {
   // Best-effort removal of the user-level review-notes skill (never fails uninstall).
   const skillRemoval = removeReviewNotesSkill(homedir());
 
+  const extensionRemoval = removeExtension(homedir());
+
   console.log('stikfix: native host unregistered.');
   console.log('  manifest removed');
   console.log('  launcher files removed');
@@ -397,6 +412,9 @@ if (subcommand === 'init') {
       ? '  review-notes skill removed'
       : '  review-notes skill not present (nothing to remove)',
   );
+  if (extensionRemoval.removed) {
+    console.log('  extension folder removed — also remove stikfix on chrome://extensions');
+  }
 
 // ---------------------------------------------------------------------------
 // unknown subcommand

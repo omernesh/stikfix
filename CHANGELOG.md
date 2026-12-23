@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Privacy policy:** it now covers update checks and "Sync notes to git", which it left out before.
 
 ### Added
+- **`npx stikfix init` now brings the extension along.** It puts it in `stikfix-extension` in your home folder, ready to load. Before, the npm package didn't contain it, and `init` pointed to a folder that wasn't there. Running `init` again updates it.
 - **The extension updates itself.** It looks for a new release when the browser starts and every hour, and installs it as soon as no note is open. A copy loaded by hand reloads itself when the files in its folder are newer. Pages in Review Mode carry on after an update.
 - The popup shows the installed version, and says when a newer one is out.
 - The Windows installer also puts the extension in `Stikfix\extension`, for PCs where the browser refuses the automatic install.
