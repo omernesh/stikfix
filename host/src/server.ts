@@ -10,14 +10,14 @@
 
 import * as http from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { join, basename, dirname } from 'node:path';
+import { join, basename, dirname, relative } from 'node:path';
 import { VERSION, ensureNotesDir } from './config.js';
 import { checkToken, readBody, isInsideDir } from './security.js';
 import { withSerialLock, getNextSerial } from './serial.js';
 import { writeNote } from './write-note.js';
 import { listAnnotations, editNote, deleteNote } from './read-note.js';
 import { validateChosenFolder } from './validate-folder.js';
-import { isGitRepo, getLastGitSyncStatus, gitSyncNote, NOT_A_GIT_REPO } from './git-sync.js';
+import { isGitRepo, getLastGitSyncStatus, gitSyncNote, recordSkippedSync, NOT_A_GIT_REPO } from './git-sync.js';
 import { getUpdateState } from './update-check.js';
 import type { Config, AnnotationPayload } from './types.js';
 
@@ -62,6 +62,11 @@ function resolveNotesDir(cfg: Config, targetDir?: string, create = true): string
   }
   // No targetDir → identical behavior to today (back-compat / --root default).
   return cfg.notesDir;
+}
+
+/** Same folder? `relative` ignores case on Windows only. */
+function isSameFolder(a: string, b: string): boolean {
+  return a !== '' && relative(a, b) === '';
 }
 
 /** The project folder that owns `notesDir` (as returned by resolveNotesDir). */
@@ -206,12 +211,18 @@ async function handleAnnotation(
   // git-sync (opt-in) runs in the project that OWNS the note: for a folder-mapped
   // note that is the target folder, not this host's own root.
   // The host's own --git-sync setting speaks for its own project only.
-  const doSync = payload.gitSync === true || (cfg.gitSync === true && notesDir === cfg.notesDir);
   const syncRoot = projectOf(cfg, notesDir);
+  const enabledHere = typeof payload.gitSyncFolder === 'string' && isSameFolder(payload.gitSyncFolder, syncRoot);
+  const doSync = (payload.gitSync === true && enabledHere) || (cfg.gitSync === true && notesDir === cfg.notesDir);
+  const skipped =
+    payload.gitSync !== true || doSync ? undefined
+    : payload.gitSyncFolder === undefined ? 'Not synced: update the stikfix extension, then turn on "Sync notes to git" for this folder'
+    : `Not synced: git sync is on for ${String(payload.gitSyncFolder)}, but this note went to ${syncRoot}`;
+  if (skipped) recordSkippedSync(syncRoot, skipped);
   // This note's sync has not run yet, so report how the previous one went — the
   // only chance to tell the user that notes are piling up on this computer.
   const previous = doSync ? getLastGitSyncStatus(syncRoot) : null;
-  const syncError = previous && !previous.ok && previous.error !== NOT_A_GIT_REPO ? previous.error : undefined;
+  const syncError = skipped ?? (previous && !previous.ok && previous.error !== NOT_A_GIT_REPO ? previous.error : undefined);
   sendJson(res, 200, { ok: true, file, serial, ...(syncError ? { syncError } : {}) });
 
   // AFTER the 200, outside the lock, and fire-and-forget so Send stays instant.

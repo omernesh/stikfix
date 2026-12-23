@@ -48,11 +48,13 @@ function makeFake(
 }
 
 /** Answers for a repo at `root` whose branch has an upstream and nothing unpushed but the note. */
+let tips = 0; // the branch moves with every commit
 function repoAnswers(root: string, args: string[]): { stdout: string } {
   const answer: Record<string, string> = {
     '--is-inside-work-tree': 'true', '--show-toplevel': root, '--show-prefix': 'notes/',
     HEAD: 'headsha', '--verify': 'basesha',
   };
+  if (args[0] === 'rev-parse' && args.at(-1) === 'refs/heads/main') return { stdout: args[1] === '--verify' ? `tip${tips++}` : 'headsha' };
   if (args[0] === 'rev-parse') return { stdout: answer[args[1]] ?? '' };
   if (args[0] === 'symbolic-ref') return { stdout: 'refs/heads/main' };
   if (args[0] === 'for-each-ref') {
@@ -144,8 +146,8 @@ describe('git-sync', () => {
 
     await gitSyncNote({ root, notesDir, serial: 12, execFileFn: fn });
 
-    // rev-parse, add, commit — but NO push (nothing changed).
-    assert.deepEqual(calls.map((c) => c.args[0]), ['rev-parse', 'add', 'commit']);
+    // add, commit — but NO push (nothing changed).
+    assert.deepEqual(writes(calls).map((c) => c.args[0]), ['add', 'commit']);
     assert.ok(!calls.some((c) => c.args[0] === 'push'));
 
     const status = getLastGitSyncStatus();
@@ -213,6 +215,25 @@ describe('git-sync', () => {
     });
     assert.deepEqual(limited, ['push']);
     assert.ok(unlimited.includes('add') && unlimited.includes('commit'));
+  });
+
+  // -------------------------------------------------------------------------
+  test('a git command that does not return is reported, not killed, also for waiting projects', async () => {
+    let finish = () => {};
+    const stuck = new Promise<void>((r) => { finish = r; });
+    const execFileFn: ExecFileFn = async (_file, args, options) => {
+      if (args[0] === 'commit') await stuck;
+      return { stderr: '', ...repoAnswers(options.cwd, [...args]) };
+    };
+    const all = ['/repo/g', '/repo/h'].map((root) =>
+      gitSyncNote({ root, notesDir: `${root}/notes`, serial: 1, execFileFn, busyAfterMs: 5 }));
+    await new Promise((r) => setTimeout(r, 40));
+    assert.match(getLastGitSyncStatus('/repo/g')?.error ?? '', /still busy/);
+    assert.match(getLastGitSyncStatus('/repo/h')?.error ?? '', /still busy/);
+    finish();
+    await Promise.all(all);
+    assert.equal(getLastGitSyncStatus('/repo/g')?.ok, true);
+    assert.equal(getLastGitSyncStatus('/repo/h')?.ok, true);
   });
 
   // -------------------------------------------------------------------------
