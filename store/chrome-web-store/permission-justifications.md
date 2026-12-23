@@ -1,7 +1,6 @@
 ---
 store: Chrome Web Store
-version: 1.1.1
-last_updated: 2026-06-17
+last_updated: 2026-12-23
 purpose: CWS review submission — permission justifications, single purpose, remote code statement
 ---
 
@@ -43,6 +42,10 @@ Needed to detect URL changes inside single-page applications. When the user navi
 
 Needed to communicate with the `com.stikfix.host` companion host, which is installed separately on the user's machine via `npx stikfix init`. The extension uses the Native Messaging API to exchange an authentication token with the host at pairing time (so the token never travels over a network) and to trigger folder-picker dialogs on the host. All note writes use the HTTP relay on 127.0.0.1; native messaging is used for the secure pairing channel and for OS-level interactions (folder picker).
 
+### `alarms`
+
+Needed to look for a new version of the extension once an hour. The alarm does nothing else.
+
 ### `host_permissions`: `http://127.0.0.1/*`
 
 Required to make HTTP requests to the companion host's relay server, which listens on 127.0.0.1 in the port range 39240–39260. These requests create, read, update, and delete notes, and fetch the current pin list for a page. The permission is scoped to loopback only; no external hosts are contacted. The host enforces token authentication on every write request.
@@ -59,10 +62,12 @@ Needed to inject the Review Mode content script into any web page the user choos
 
 ## Data Use Disclosures
 
-(Answers to CWS "Data practices" questions)
+(For the "Privacy practices" tab)
 
-**Does the extension collect any user data?** No.
-**Does it transmit any data to a remote server?** No. All data goes to 127.0.0.1 (the user's own machine).
-**Does it use the data for any purpose other than the extension's core function?** No.
-**Does it sell user data?** No.
-**Certified?** Yes — the above disclosures are accurate and complete.
+Chrome's rules count data that is only stored on the user's own computer, so "collects nothing" would be wrong. See question 3 of the [user data FAQ](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq).
+
+**What user data do you plan to collect?** Tick **Website content**: a note contains its text, a screenshot, the page's address and title, and details of the element it is pinned to. Tick nothing else.
+
+**Where it goes:** to files in the user's own project folder, through a program on the same computer (127.0.0.1). Nothing goes to us. If the user turns on "Sync notes to git", their notes also go to their own git remote.
+
+**The three certifications** (no sale of data, no use beyond the single purpose, no use for creditworthiness or lending) are all true. The account owner has to tick them.

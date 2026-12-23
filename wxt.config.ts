@@ -14,7 +14,8 @@ export default defineConfig({
   // (Chrome MV3 service worker, scripting/permissions APIs), so pin MV3 for all
   // targets — Firefox 109+ supports MV3 background scripts + browser_specific_settings.
   manifestVersion: 3,
-  manifest: ({ browser }) => ({
+  zip: { artifactTemplate: '{{name}}-{{packageVersion}}-{{browser}}-{{mode}}.zip' },
+  manifest: ({ browser, mode }) => ({
     name: 'stikfix',
     description: 'Pin sticky notes on any page — your AI reads them.',
     // No `version` here: WXT takes it from package.json, the single source.
@@ -39,6 +40,8 @@ export default defineConfig({
             },
           },
         }
+      : mode === 'store'
+      ? {} // The Chrome Web Store sets the ID and the updates itself.
       : {
           // Without it the browser never updates an installed copy: the URL in the
           // installer's policy is only used for the first installation.

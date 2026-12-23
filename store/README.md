@@ -11,7 +11,7 @@ Store submission assets for stikfix. All copy in this folder is ready to paste i
 | `chrome-web-store/screenshots/` | Store screenshots (1280×800 PNG) — created by assets agent |
 | `firefox-amo/listing.md` | All AMO listing fields: name, summary, about, tags, license, source code note, reviewer notes |
 | `firefox-amo/screenshots/` | AMO screenshots — created by assets agent |
-| `promo/` | Promo tiles: 440×280 (CWS required), 920×680 (CWS optional) — created by assets agent |
+| `promo/` | Promo tile 440×280 (CWS required) |
 | `assets-src/` | Source files for screenshots and promo tiles — created by assets agent |
 | `privacy-policy.md` | Hostable privacy policy — reference from both store listings |
 | `SUBMISSION-CHECKLIST.md` | Step-by-step packaging and upload checklist for CWS and AMO |
@@ -23,7 +23,3 @@ Store submission assets for stikfix. All copy in this folder is ready to paste i
 - **npm package:** https://www.npmjs.com/package/stikfix
 - **Repository:** https://github.com/omernesh/stikfix
 - **Privacy policy public URL:** https://github.com/omernesh/stikfix/blob/main/store/privacy-policy.md
-
-## Version
-
-Current submission targets: **v1.1.1**

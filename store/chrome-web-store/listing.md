@@ -1,7 +1,6 @@
 ---
 store: Chrome Web Store
-version: 1.1.1
-last_updated: 2026-06-17
+last_updated: 2026-12-23
 ---
 
 # Chrome Web Store — Listing Fields
@@ -97,6 +96,6 @@ This extension requires a companion native-messaging host to be installed and ru
 
 After running that command, start the host via the desktop launcher it creates, then open any web page, click the extension icon, and click "Enter Review Mode."
 
-The host communicates exclusively over 127.0.0.1 (port range 39240–39260). It writes only .md and .png files inside the folder specified by --root. Token auth is exchanged through the OS native-messaging channel (never over the network). No external network requests are made by the extension or host.
+The extension itself only talks to the host on 127.0.0.1 (port range 39240–39260). The host checks GitHub for a new version. If the user turns on "Sync notes to git", it also pushes the notes to the user's own git remote. The host writes only .md and .png files inside the folder specified by --root. Token auth is exchanged through the OS native-messaging channel (never over the network).
 
 The `<all_urls>` optional_host_permissions entry is NOT requested at install time. It is requested on-demand the first time the user clicks "Enter Review Mode" on any page, so the content script can be injected into that page. This is intentionally deferred to minimize the install-time permission footprint.

@@ -52,6 +52,7 @@
     "test:lib": "tsc -p tsconfig.lib.json && node --test \"dist/lib/lib/test/**/*.test.js\"",
     "test": "tsc -p tsconfig.host.json && node --test \"dist/host/test/**/*.test.js\"",
     "check": "tsc --noEmit && tsc -p tsconfig.host.json && node scripts/clean-room-check.mjs && node scripts/host-smoke-test.mjs && npm run test:lib && npm test",
+    "pack:store": "wxt zip --mode store",
     "pack:crx": "node scripts/pack-crx.mjs",
     "gen:update-xml": "node scripts/gen-update-xml.mjs",
     "gen:latest-json": "node scripts/gen-latest-json.mjs",

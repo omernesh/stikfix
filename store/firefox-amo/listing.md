@@ -124,6 +124,6 @@ Firefox native messaging uses `allowed_extensions` (add-on ID: `stikfix@stikfix.
   - Linux: ~/.mozilla/native-messaging-hosts/com.stikfix.host.json
   - Windows: HKCU\Software\Mozilla\NativeMessagingHosts\com.stikfix.host
 
-The host communicates exclusively over 127.0.0.1 (port range 39240–39260). No external network requests are made.
+The extension itself only talks to the host on 127.0.0.1 (port range 39240–39260). The host checks GitHub for a new version. If the user turns on "Sync notes to git", it also pushes the notes to the user's own git remote.
 
 NOTE: Firefox support in v1.1.1 is built and published but has had limited real-device testing compared to Chrome. The build targets `firefox-mv*/` and the gecko_id / strict_min_version (109.0) are set in wxt.config.ts. If any AMO-specific compatibility issues surface during review, please report them to omernesher@gmail.com — they will be addressed before public listing promotion.

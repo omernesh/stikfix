@@ -1,98 +1,37 @@
----
-version: 1.1.1
-last_updated: 2026-06-17
----
+# Store submission
 
-# Store Submission Checklist — stikfix v1.1.1
+## Chrome Web Store
 
-Use this checklist for both Chrome Web Store and Firefox AMO submissions. Complete the Pre-Submit section once; the store-specific sections apply independently.
+The steps marked **owner** need the owner's Google account. The rest is preparation.
 
----
+### 1. Decide (owner)
 
-## Pre-Submit (both stores)
+- A developer account costs a one-time fee and needs the store's agreement to be accepted: <https://chrome.google.com/webstore/devconsole>
+- Visibility: **Unlisted** is enough if only people with the link should install it.
 
-### Version & code
+### 2. Reserve the extension ID
 
-- [ ] Version in `wxt.config.ts` → `manifest.version` matches the intended release (`1.1.1`)
-- [ ] `npm run check` passes (tsc, clean-room check, host smoke test, all tests)
-- [ ] `CHANGELOG.md` is up to date with the release entry
+The store gives the extension its own ID, different from the one our installer uses. The pairing helper only accepts IDs it knows, so the ID must be in a stikfix release **before** anyone installs from the store.
 
-### Chrome build
+- [ ] Build the package: `npm run pack:store`. It writes `.output/stikfix-<version>-chrome-store.zip`, without our own ID and update address.
+- [ ] **Owner:** click "Add new item", upload the zip, and save it as a draft. Don't submit it yet.
+- [ ] **Owner:** copy the item ID. It is public, so it can go into an issue.
+- [ ] Add that ID to the ones the pairing helper accepts, and release that version (GitHub and npm).
+- [ ] Decide how people with the installer's copy move over. Both copies can be installed at the same time, and then each page gets two toolbars.
 
-- [ ] `npm run build` completes without errors
-- [ ] Output at `.output/chrome-mv3/` — verify `manifest.json` is present and version matches
-- [ ] Zip the directory: `cd .output && zip -r stikfix-1.1.1-chrome.zip chrome-mv3/`
-- [ ] Verify zip size is under 10 MB (CWS limit)
+### 3. Fill in the listing (owner)
 
-### Firefox build
+- [ ] Texts: `chrome-web-store/listing.md`. Category: Developer Tools.
+- [ ] Pictures: `promo/promo-440x280.png` and up to five screenshots, 1280×800. **Make new screenshots first:** the ones in `chrome-web-store/screenshots/` are drawings of an old version, and in the first one the highlight misses the button.
+- [ ] "Privacy practices" tab: `chrome-web-store/permission-justifications.md`. Privacy policy: <https://github.com/omernesh/stikfix/blob/main/store/privacy-policy.md>
+- [ ] Notes for the reviewer: the end of `chrome-web-store/listing.md`.
 
-- [ ] `npm run build:firefox` completes without errors
-- [ ] Output at `.output/firefox-mv*/` — verify `manifest.json` and `browser_specific_settings.gecko.id` = `stikfix@stikfix.com`
-- [ ] Zip the directory: `cd .output && zip -r stikfix-1.1.1-firefox.zip firefox-mv*/`
-- [ ] Prepare a source code zip for AMO (required for bundled extensions): `git archive HEAD --format=zip -o stikfix-1.1.1-source.zip`
+### 4. Submit (owner)
 
-### Icons & screenshots
+- [ ] Upload the package of the version that knows the store ID, install it on a separate browser profile with `npx stikfix init`, and check that it pairs.
+- [ ] Submit for review. `nativeMessaging` and access to all sites usually mean a closer look by a person.
 
-Screenshots are prepared by a separate agent in `store/chrome-web-store/screenshots/` and `store/firefox-amo/screenshots/` and promo tiles in `store/promo/`. Verify the following are present before uploading:
-
-- [ ] `store/chrome-web-store/screenshots/` — 1280×800 or 640×400 PNG/JPEG, at least 1, up to 5
-- [ ] `store/promo/promo-440x280.png` — small promo tile (CWS: 440×280 PNG, required)
-- [ ] `store/promo/promo-920x680.png` — large promo tile (CWS: 920×680 PNG, optional)
-- [ ] `store/firefox-amo/screenshots/` — at least 1 screenshot (AMO: max 2048×2048, JPEG/PNG/GIF)
-- [ ] Extension icons at `public/icon/`: 16.png, 32.png, 48.png, 128.png (all must be present in the zip)
-
-### Privacy policy
-
-- [ ] `store/privacy-policy.md` is committed to the repo
-- [ ] Privacy policy is reachable at a public URL — recommended: `https://github.com/omernesh/stikfix/blob/main/store/privacy-policy.md`
-- [ ] Copy that URL — you'll need it for both CWS and AMO fields
-
----
-
-## Chrome Web Store Submission
-
-### Account & setup
-
-- [ ] Sign in to https://chrome.google.com/webstore/devconsole
-- [ ] One-time $5 developer registration fee paid (if not already done)
-- [ ] Choose "Add new item" and upload `stikfix-1.1.1-chrome.zip`
-
-### Listing fields (copy from `store/chrome-web-store/listing.md`)
-
-- [ ] **Name:** `stikfix`
-- [ ] **Summary:** (≤ 132 chars) copy from listing.md
-- [ ] **Detailed description:** copy from listing.md (plain text; CWS strips markdown)
-- [ ] **Category:** Developer Tools
-- [ ] **Language:** English
-- [ ] **Tags / keywords:** (up to 5) developer tools, AI coding agent, UI review, sticky notes, code review
-
-### Graphics
-
-- [ ] Upload at least one screenshot (1280×800 or 640×400)
-- [ ] Upload small promo tile: `store/promo/promo-440x280.png` (440×280 PNG — REQUIRED for listing to go live)
-- [ ] Upload large promo tile if available: `store/promo/promo-920x680.png` (optional)
-- [ ] Verify icon displays correctly (pulled from manifest)
-
-### Privacy & permissions
-
-- [ ] **Privacy policy URL:** `https://github.com/omernesh/stikfix/blob/main/store/privacy-policy.md`
-- [ ] **Single purpose:** paste from `store/chrome-web-store/permission-justifications.md` → Single Purpose Statement
-- [ ] **Permission justifications:** for each permission CWS flags, paste the justification from `store/chrome-web-store/permission-justifications.md`
-- [ ] **Remote code:** answer "No" + explanation (copy from permission-justifications.md → Remote Code Statement)
-- [ ] **Data practices:** answer all data-use questions → No to all (copy from permission-justifications.md → Data Use Disclosures)
-
-### Reviewer notes
-
-- [ ] Paste the "Reviewer Notes" block from `store/chrome-web-store/listing.md` into the "Notes for reviewers" field
-- [ ] Note explicitly: the companion host (`npx stikfix init`) must be installed before the extension can be fully exercised; link the npm package: https://www.npmjs.com/package/stikfix
-- [ ] Note explicitly: `<all_urls>` is an optional_host_permission requested on demand, not at install time
-
-### Publish
-
-- [ ] Review all fields for accuracy
-- [ ] Submit for review
-- [ ] Expected review time: 1–3 business days (longer if flagged for manual review due to `nativeMessaging` or `<all_urls>`)
-- [ ] Monitor the developer console for reviewer questions
+For every later release: `npm run pack:store`, upload, submit. Updates reach people only after the review, so the host must keep working with the previous extension version.
 
 ---
 
@@ -102,8 +41,9 @@ Screenshots are prepared by a separate agent in `store/chrome-web-store/screensh
 
 - [ ] Sign in to https://addons.mozilla.org/developers/
 - [ ] Choose "Submit a New Add-on"
-- [ ] Upload `stikfix-1.1.1-firefox.zip`
-- [ ] When prompted about source code: select "Yes, I have source code to submit" and upload `stikfix-1.1.1-source.zip`
+- [ ] Run `npm run build:firefox`, zip the contents of `.output/firefox-mv3/`, and upload it as `stikfix-<version>-firefox.zip`
+- [ ] Make the source zip: `git archive HEAD --format=zip -o stikfix-<version>-source.zip`
+- [ ] When prompted about source code: select "Yes, I have source code to submit" and upload `stikfix-<version>-source.zip`
 
 ### Listing fields (copy from `store/firefox-amo/listing.md`)
 
@@ -123,7 +63,7 @@ Screenshots are prepared by a separate agent in `store/chrome-web-store/screensh
 
 ### Source code note
 
-- [ ] AMO requires source code for minified/bundled extensions — upload `stikfix-1.1.1-source.zip`
+- [ ] AMO requires source code for minified/bundled extensions — upload `stikfix-<version>-source.zip`
 - [ ] In the build instructions field, paste from `store/firefox-amo/listing.md` → Source Code Submission Note
 
 ### Reviewer notes
