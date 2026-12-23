@@ -10,14 +10,14 @@
 
 import * as http from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { join, basename } from 'node:path';
+import { join, basename, dirname, relative } from 'node:path';
 import { VERSION, ensureNotesDir } from './config.js';
 import { checkToken, readBody, isInsideDir } from './security.js';
 import { withSerialLock, getNextSerial } from './serial.js';
 import { writeNote } from './write-note.js';
 import { listAnnotations, editNote, deleteNote } from './read-note.js';
 import { validateChosenFolder } from './validate-folder.js';
-import { isGitRepo, getLastGitSyncStatus, gitSyncNote } from './git-sync.js';
+import { isGitRepo, getLastGitSyncStatus, gitSyncNote, recordSkippedSync, NOT_A_GIT_REPO } from './git-sync.js';
 import { getUpdateState } from './update-check.js';
 import type { Config, AnnotationPayload } from './types.js';
 
@@ -52,16 +52,26 @@ class InvalidTargetDirError extends Error {
  *
  * @throws InvalidTargetDirError (→ HTTP 400) when a non-empty targetDir is invalid.
  */
-function resolveNotesDir(cfg: Config, targetDir?: string): string {
+function resolveNotesDir(cfg: Config, targetDir?: string, create = true): string {
   if (typeof targetDir === 'string' && targetDir.length > 0) {
     const valid = validateChosenFolder(targetDir);
     if (!valid) throw new InvalidTargetDirError();
     const dir = join(valid, 'notes');
-    ensureNotesDir(dir);
+    if (create) ensureNotesDir(dir);
     return dir;
   }
   // No targetDir → identical behavior to today (back-compat / --root default).
   return cfg.notesDir;
+}
+
+/** Same folder? `relative` ignores case on Windows only. */
+function isSameFolder(a: string, b: string): boolean {
+  return a !== '' && relative(a, b) === '';
+}
+
+/** The project folder that owns `notesDir` (as returned by resolveNotesDir). */
+function projectOf(cfg: Config, notesDir: string): string {
+  return notesDir === cfg.notesDir ? cfg.root : dirname(notesDir);
 }
 
 // ---------------------------------------------------------------------------
@@ -149,7 +159,7 @@ async function handleStatus(res: http.ServerResponse, cfg: Config): Promise<void
     // git-sync surface (shared contract): is cfg.root a git work tree, and the
     // result of the most recent git-sync attempt (null if none yet).
     gitRepo: await isGitRepo(cfg.root),
-    gitSyncStatus: getLastGitSyncStatus(),
+    gitSyncStatus: getLastGitSyncStatus(cfg.root),
     // Host auto-update surface (public, non-secret): whether a newer release is
     // available and where to get it. Consumed by the tray for 1-click apply.
     update: getUpdateState(),
@@ -197,12 +207,27 @@ async function handleAnnotation(
     serialNum = getNextSerial(notesDir);
     return writeNote(notesDir, payload, serialNum);
   });
-  sendJson(res, 200, { ok: true, file, serial });
 
-  // git-sync (opt-in) — AFTER the 200, outside the lock, and fire-and-forget so
-  // Send stays instant.
-  if (cfg.gitSync === true || payload.gitSync === true) {
-    void gitSyncNote({ root: cfg.root, notesDir, serial: serialNum }).catch(() => {});
+  // git-sync (opt-in) runs in the project that OWNS the note: for a folder-mapped
+  // note that is the target folder, not this host's own root.
+  // The host's own --git-sync setting speaks for its own project only.
+  const syncRoot = projectOf(cfg, notesDir);
+  const enabledHere = typeof payload.gitSyncFolder === 'string' && isSameFolder(payload.gitSyncFolder, syncRoot);
+  const doSync = (payload.gitSync === true && enabledHere) || (cfg.gitSync === true && notesDir === cfg.notesDir);
+  const skipped =
+    payload.gitSync !== true || doSync ? undefined
+    : payload.gitSyncFolder === undefined ? 'Not synced: update the stikfix extension, then turn on "Sync notes to git" for this folder'
+    : `Not synced: git sync is on for ${String(payload.gitSyncFolder)}, but this note went to ${syncRoot}`;
+  if (skipped) recordSkippedSync(syncRoot, skipped);
+  // This note's sync has not run yet, so report how the previous one went — the
+  // only chance to tell the user that notes are piling up on this computer.
+  const previous = doSync ? getLastGitSyncStatus(syncRoot) : null;
+  const syncError = skipped ?? (previous && !previous.ok && previous.error !== NOT_A_GIT_REPO ? previous.error : undefined);
+  sendJson(res, 200, { ok: true, file, serial, ...(syncError ? { syncError } : {}) });
+
+  // AFTER the 200, outside the lock, and fire-and-forget so Send stays instant.
+  if (doSync) {
+    void gitSyncNote({ root: syncRoot, notesDir, serial: serialNum }).catch(() => {});
   }
 }
 
@@ -223,6 +248,15 @@ async function handleListAnnotations(
     includeDone: params.get('done') === '1',
   });
   sendJson(res, 200, { ok: true, pins });
+}
+
+/**
+ * GET /git-status[?targetDir=] — git facts for the project a note would go to.
+ * /status covers only this host's own project; one host can serve several.
+ */
+async function handleGitStatus(req: http.IncomingMessage, res: http.ServerResponse, cfg: Config): Promise<void> {
+  const root = projectOf(cfg, resolveNotesDir(cfg, queryOf(req).get('targetDir') ?? undefined, false));
+  sendJson(res, 200, { ok: true, gitRepo: await isGitRepo(root), gitSyncStatus: getLastGitSyncStatus(root) });
 }
 
 /** PUT /annotation/<serial> — replace the comment in place and re-mark the note unread. */
@@ -313,6 +347,7 @@ async function dispatch(
   const handler =
     method === 'POST' && path === '/annotation' ? () => handleAnnotation(req, res, cfg)
     : method === 'GET' && path === '/annotations' ? () => handleListAnnotations(req, res, cfg)
+    : method === 'GET' && path === '/git-status' ? () => handleGitStatus(req, res, cfg)
     : method === 'GET' && path === '/screenshot' ? () => handleGetScreenshot(req, res, cfg)
     : method === 'PUT' && serial !== null ? () => handleEditAnnotation(req, res, cfg, serial)
     : method === 'DELETE' && serial !== null ? () => handleDeleteAnnotation(req, res, cfg, serial)

@@ -367,6 +367,25 @@ describe('notes edited by hand or by an agent', () => {
     assert.ok(!after.includes('second paragraph'));
   });
 
+  test('two notes with the same number (from two computers) are told apart', async () => {
+    const a = '0007-20260603-100000';
+    const b = '0007-20260603-110000';
+    writeFixture(dir, `${a}.md`, FM, 'from laptop');
+    writeFixture(dir, `${b}.md`, FM, 'from desktop');
+    writeFixture(dir, '0008-20260603-120000.md', FM, 'unique');
+    assert.deepStrictEqual(
+      listAnnotations(dir, 'https://example.com/').map((p) => p.serial).sort(),
+      [a, b, '0008'],
+    );
+
+    await assert.rejects(deleteNote(dir, '0007'), { statusCode: 409 });
+    await editNote(dir, b, 'edited');
+    assert.ok(read(`${a}.md`).includes('from laptop'));
+    assert.ok(read(`${b}.md`).includes('edited'));
+    await deleteNote(dir, a);
+    assert.ok(!existsSync(join(dir, `${a}.md`)) && existsSync(join(dir, `${b}.md`)));
+  });
+
   test('serials past 9999 are listed and editable', async () => {
     writeFixture(dir, '10000-20260603-100000.md', FM, 'old');
     assert.strictEqual(listAnnotations(dir, 'https://example.com/')[0].serial, '10000');

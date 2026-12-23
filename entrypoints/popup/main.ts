@@ -18,7 +18,9 @@
 
 import { SFX_MSG, SFX_LIST_RECENT, SFX_START_HOST, isLaunchable } from '../../lib/types.js';
 import type { HostEntry, MsgPairNative, MsgListRecent, MsgStartHost, RecentProject, MsgListRecentResponse } from '../../lib/types.js';
-import { sfxRegistry, sfxTokens, sfxPrefs } from '../../lib/storage.js';
+import { sfxRegistry, sfxTokens, sfxPrefs, loadGitSync } from '../../lib/storage.js';
+import { gitSyncEnabled, withGitSync } from '../../lib/git-sync-prefs.js';
+import { hostRoot } from '../../lib/host-match.js';
 
 // ---------------------------------------------------------------------------
 // DOM references
@@ -373,14 +375,14 @@ async function renderRoutingLine(): Promise<void> {
     tabs = await chrome.tabs.query({ active: true, currentWindow: true });
   } catch {
     routingLineEl.textContent = 'unmapped — pick on page';
-    await setActiveHost(null);
+    await setActiveProject(null);
     return;
   }
 
   const tab = tabs[0];
   if (!tab?.id || !tab.url) {
     routingLineEl.textContent = 'unmapped — pick on page';
-    await setActiveHost(null);
+    await setActiveProject(null);
     return;
   }
 
@@ -389,7 +391,7 @@ async function renderRoutingLine(): Promise<void> {
     origin = new URL(tab.url).origin;
   } catch {
     routingLineEl.textContent = 'unmapped — pick on page';
-    await setActiveHost(null);
+    await setActiveProject(null);
     return;
   }
 
@@ -404,14 +406,14 @@ async function renderRoutingLine(): Promise<void> {
       const host = resp.host as HostEntry;
       routingLineEl.textContent =
         '→ ' + (host.displayName ?? host.name) + ' · ' + host.notesDir;
-      await setActiveHost(host.name);
+      await setActiveProject({ tabId: tab.id, folder: hostRoot(host) });
     } else {
       routingLineEl.textContent = 'unmapped — pick on page';
-      await setActiveHost(null);
+      await setActiveProject(null);
     }
   } catch {
     routingLineEl.textContent = 'unmapped — pick on page';
-    await setActiveHost(null);
+    await setActiveProject(null);
   }
 }
 
@@ -532,21 +534,19 @@ hintsCheckbox.addEventListener('change', () => {
 // ---------------------------------------------------------------------------
 // Git-sync preference — per-project checkbox load + persist
 //
-// Keyed by the SAME stable identifier as background.ts's send-time lookup:
-// the resolved host's registry name (HostEntry.name — see the doc comment on
-// sfxPrefs.gitSync in lib/storage.ts). That identifier is only known once
-// renderRoutingLine() resolves a route for the active tab, so `activeHostName`
-// tracks it here and setActiveHost() is the single place that keeps the
-// checkbox's checked/enabled state and hint text in sync with it.
-//
-// Wire-protocol note: 'SFX_GET_GIT_STATUS' is duplicated as a string literal
-// (matching background.ts) rather than imported from lib/types.ts, which is
-// out of scope for this change.
+// Stored per project folder (lib/git-sync-prefs.ts). The folder is only known once
+// renderRoutingLine() resolves the active tab's route, so `activeProject` tracks
+// it and setActiveProject() keeps the checkbox and its hint in step.
 // ---------------------------------------------------------------------------
 
 const SFX_GET_GIT_STATUS = 'SFX_GET_GIT_STATUS';
 
-let activeHostName: string | null = null;
+interface ActiveProject {
+  tabId: number;
+  folder: string | undefined;
+}
+
+let activeProject: ActiveProject | null = null;
 
 function hideGitSyncHint(): void {
   gitsyncHintEl.hidden = true;
@@ -562,7 +562,7 @@ function showGitSyncHint(text: string, isError: boolean): void {
 
 /**
  * Best-effort gitRepo/gitSyncStatus probe (SFX_GET_GIT_STATUS → SW → host
- * GET /status). Fire-and-forget from setActiveHost() — NEVER awaited by the
+ * GET /git-status). Fire-and-forget from setActiveProject() — NEVER awaited by the
  * routing-line render path, so a slow/dead host cannot delay popup rendering.
  * A failed/timed-out probe leaves the checkbox enabled with no hint (host
  * no-ops when the project isn't a git repo).
@@ -572,17 +572,17 @@ type GitStatusProbeResponse =
   | { ok: false; error: string }
   | null;
 
-async function probeGitStatus(hostName: string): Promise<void> {
+async function probeGitStatus(project: ActiveProject): Promise<void> {
   let resp: GitStatusProbeResponse = null;
   try {
-    resp = (await chrome.runtime.sendMessage({ type: SFX_GET_GIT_STATUS, hostName })) as GitStatusProbeResponse;
+    resp = (await chrome.runtime.sendMessage({ type: SFX_GET_GIT_STATUS, tabId: project.tabId })) as GitStatusProbeResponse;
   } catch {
     resp = null;
   }
 
-  // Stale-response guard: the active host may have changed while this probe
+  // Stale-response guard: the active project may have changed while this probe
   // was in flight (Refresh clicked again, different tab focused) — drop it.
-  if (activeHostName !== hostName) return;
+  if (activeProject !== project) return;
 
   if (!resp || !resp.ok) return; // silent — checkbox stays enabled, no hint
 
@@ -603,23 +603,20 @@ async function probeGitStatus(hostName: string): Promise<void> {
 }
 
 /**
- * Update activeHostName + the checkbox's checked/enabled state for the newly
+ * Update activeProject + the checkbox's checked/enabled state for the newly
  * resolved (or lost) route, then kick off a non-blocking gitRepo status probe.
  * Called from renderRoutingLine() at every return point.
  */
-async function setActiveHost(name: string | null): Promise<void> {
-  activeHostName = name;
+async function setActiveProject(project: ActiveProject | null): Promise<void> {
+  activeProject = project;
 
   try {
-    const prefs = await sfxPrefs.getValue();
-    // Optional-chain: prefs persisted before the gitSync field existed have no
-    // gitSync key (WXT fallback only fills a wholly-absent item, never deep-merges).
-    gitsyncCheckbox.checked = name ? prefs.gitSync?.[name] === true : false;
+    gitsyncCheckbox.checked = gitSyncEnabled(await loadGitSync(), project?.folder);
   } catch {
     gitsyncCheckbox.checked = false;
   }
 
-  if (!name) {
+  if (!project?.folder) {
     gitsyncCheckbox.disabled = true;
     hideGitSyncHint();
     return;
@@ -630,19 +627,17 @@ async function setActiveHost(name: string | null): Promise<void> {
   gitsyncCheckbox.disabled = false;
   hideGitSyncHint();
 
-  void probeGitStatus(name);
+  void probeGitStatus(project);
 }
 
 // Persist on change — read-modify-write so other prefs are preserved (never clobbered).
 gitsyncCheckbox.addEventListener('change', () => {
   void (async () => {
-    if (!activeHostName) return;
+    const folder = activeProject?.folder;
+    if (!folder) return;
     try {
-      const prefs = await sfxPrefs.getValue();
-      // Init the map if this prefs object predates the gitSync field — otherwise
-      // the assignment throws (caught below) and the toggle never persists.
-      if (!prefs.gitSync) prefs.gitSync = {};
-      prefs.gitSync[activeHostName] = gitsyncCheckbox.checked;
+      const gitSync = withGitSync(await loadGitSync(), folder, gitsyncCheckbox.checked);
+      const prefs = { ...(await sfxPrefs.getValue()), gitSync };
       await sfxPrefs.setValue(prefs);
     } catch {
       // Non-fatal — the next open re-reads current state

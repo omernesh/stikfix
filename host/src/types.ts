@@ -66,10 +66,16 @@ export interface AnnotationPayload {
   targetDir?: string;
   /**
    * Opt-in git-sync (per-send). When true, the host commits ONLY the notes/
-   * folder and pushes AFTER the 200 is sent — non-blocking. Combined with the
-   * CLI/machine default cfg.gitSync via OR: a note is synced if either is true.
+   * folder and pushes AFTER the 200 is sent — non-blocking. The host's own
+   * --git-sync setting has the same effect, for its own project only.
    */
   gitSync?: boolean;
+  /**
+   * The project folder the switch is on for. The host syncs only if the note
+   * belongs to it: extensions up to 1.7.1 switch sync on per host and send no
+   * folder, which would cover folders the user never enabled. Never persisted.
+   */
+  gitSyncFolder?: string;
 }
 
 export interface Config {

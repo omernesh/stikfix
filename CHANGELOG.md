@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **One damaged note no longer hides every pin**, and notes saved with Windows line endings are shown and editable.
 - Note numbers past 9999 work.
 - **A note that is too large now says so** instead of "host unreachable", and a malformed edit request can no longer blank a note.
+- **Git sync works for several computers or teammates in one project.** Notes used to stay on your computer once someone else had pushed first. They are now combined with the other person's, without touching your files. Edited, deleted and archived notes are synced too, with the next note.
+- **Two notes with the same number are told apart.** Editing or deleting one could change the other.
+- **A failing git sync is shown when you send a note**, and it can no longer hang waiting for a password. Notes for a folder you picked are synced in that folder's repository.
+- **Git sync pushes notes only.** It used to push your own unpushed commits along with them.
+- **The git sync switch belongs to one project folder.** It used to belong to the host, which can write notes for several folders. A switch you had on stays on for that host's own project; turn it on again for other folders. The same goes for the host's `--git-sync` flag. An updated host syncs again once the extension is updated too.
 
 ## [1.7.1] - 2026-07-18
 

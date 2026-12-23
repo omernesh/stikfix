@@ -80,21 +80,36 @@ function splitBody(body: string): { comment: string; generated: string } {
 // resolveSerialFile — find a note file by its leading 4-digit serial
 // ---------------------------------------------------------------------------
 
+/** Note id = filename without its extension, e.g. `0007-20260603-100000`. */
+function noteId(file: string): string {
+  return file.replace(/\.read\.md$|\.md$/, '');
+}
+
+/** Leading serial of a note filename, zero-padding intact. */
+function serialOf(file: string): string {
+  return file.match(/^\d{4,}(?=-)/)?.[0] ?? file.slice(0, 4);
+}
+
 /**
- * Find the note file whose name starts with `<serial>-` in `notesDir`.
- * Matches both *.md and *.read.md (the serial prefix predicate handles both).
- * Returns the absolute path to the file, or null when no match.
+ * Find a note (*.md or *.read.md) by its serial or by its full note id.
+ * Returns the absolute path, or null when there is no match.
  *
- * Pattern: readdirSync + startsWith filter (serial.ts:27-36 analog).
- * Does NOT call getNextSerial / withSerialLock — read-only resolution (Pitfall 7).
+ * Two computers can each create a note 0007 and meet through git. The serial then
+ * names two files, so it is refused (409) rather than editing or deleting
+ * whichever comes first; listAnnotations hands out full ids for such notes.
  */
 export function resolveSerialFile(notesDir: string, serial: string): string | null {
-  const files = readdirSync(notesDir);
-  // Must end in .md or .read.md — avoids matching sibling +N.png files (RESEARCH.md Pitfall 5)
-  const match = files.find(
-    f => f.startsWith(serial + '-') && (f.endsWith('.md') || f.endsWith('.read.md'))
-  );
-  return match ? join(notesDir, match) : null;
+  const notes = readdirSync(notesDir).filter((f) => f.endsWith('.md'));
+  const exact = notes.find((f) => noteId(f) === serial);
+  if (exact) return join(notesDir, exact);
+  const matches = notes.filter((f) => f.startsWith(serial + '-'));
+  if (matches.length > 1) {
+    throw Object.assign(
+      new Error(`there are ${matches.length} notes numbered ${serial} — reload the page and try again`),
+      { statusCode: 409 },
+    );
+  }
+  return matches.length === 1 ? join(notesDir, matches[0]) : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -129,13 +144,16 @@ export function listAnnotations(
   // `status: read` in the frontmatter. Exclude both here so a marked-read note's
   // pin disappears on the next refresh. The filename check is the robust primary
   // signal (works even if the frontmatter status is stale or missing).
-  const files = readdirSync(notesDir).filter(
-    f => f.endsWith('.md') && (opts?.includeDone || !f.endsWith('.read.md'))
-  );
+  const allNotes = readdirSync(notesDir).filter((f) => f.endsWith('.md'));
+  const files = allNotes.filter((f) => opts?.includeDone || !f.endsWith('.read.md'));
+  // Count archived notes too: resolveSerialFile sees them as well.
+  const serialCounts = new Map<string, number>();
+  for (const f of allNotes) serialCounts.set(serialOf(f), (serialCounts.get(serialOf(f)) ?? 0) + 1);
   const pins: PinDescriptor[] = [];
 
   for (const file of files) {
-    const serial = file.match(/^\d{4,}(?=-)/)?.[0] ?? file.slice(0, 4);
+    // A serial used by several notes cannot identify one — use the full id instead.
+    const serial = serialCounts.get(serialOf(file)) === 1 ? serialOf(file) : noteId(file);
     const note = parseNote(readFileSync(join(notesDir, file), 'utf8'));
     if (!note) continue;
     const { fm } = note;
@@ -240,7 +258,7 @@ export async function deleteNote(
   }
 
   // Strip both .md and .read.md extensions to get the base name for PNG glob (Pitfall 5)
-  const base = basename(mdPath).replace(/\.read\.md$|\.md$/, '');
+  const base = noteId(basename(mdPath));
 
   // Remove the .md file
   await rm(mdPath);

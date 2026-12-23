@@ -19,6 +19,10 @@
  */
 
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 // ---------------------------------------------------------------------------
@@ -33,8 +37,11 @@ import { promisify } from 'node:util';
 export type ExecFileFn = (
   file: string,
   args: readonly string[],
-  options: { cwd: string },
+  options: { cwd: string; env?: Record<string, string>; timeout?: number },
 ) => Promise<{ stdout: string; stderr: string }>;
+
+/** Recorded when sync is on but the folder is not a repo: nothing to sync, not a failure to report. */
+export const NOT_A_GIT_REPO = 'not a git repository';
 
 export interface GitSyncStatus {
   ok: boolean;
@@ -42,17 +49,50 @@ export interface GitSyncStatus {
   at: number;
 }
 
-const execFileAsync = promisify(execFile) as unknown as ExecFileFn;
+const execFileP = promisify(execFile);
+
+/**
+ * Pushing and fetching may stall on a dead connection, so they end eventually.
+ * Nothing else has a time limit: killing `git add` or `git commit` midway, for
+ * example during a slow pre-commit hook, leaves .git/index.lock behind and breaks
+ * the owner's own git commands.
+ */
+const NETWORK_TIMEOUT_MS = 30 * 60_000;
+
+/** After this long the status says so; git itself keeps running. */
+const BUSY_AFTER_MS = 5 * 60_000;
+const GIT_BUSY = 'git is still busy, maybe with a commit hook or a signing prompt. Notes are saved and will sync when it finishes';
+
+/**
+ * Run git unattended: never wait for a password on a terminal nobody sees, and
+ * keep messages in English so they can be recognized.
+ */
+const execFileAsync: ExecFileFn = (file, args, { cwd, env, timeout }) =>
+  execFileP(file, [...args], {
+    cwd,
+    encoding: 'utf8',
+    timeout: timeout ?? 0,
+    maxBuffer: 64 * 1024 * 1024,
+    windowsHide: true,
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C', ...env },
+  });
 
 // ---------------------------------------------------------------------------
 // Module-level state
 // ---------------------------------------------------------------------------
 
-/** Per-root cache of "is this a git work tree" — repo status is stable per session. */
-const gitRepoCache = new Map<string, boolean>();
+/** Roots known to be git work trees. A "no" is not kept: the owner may run `git init`. */
+const knownRepos = new Set<string>();
 
-/** Result of the most recent git-sync attempt (null until the first attempt). */
-let lastStatus: GitSyncStatus | null = null;
+/** Result of the most recent git-sync attempt per root — one host can serve several folders. */
+const statusByRoot = new Map<string, GitSyncStatus>();
+/** Root of the most recent attempt, for callers that do not ask about a specific one. */
+let lastRoot: string | null = null;
+
+function record(root: string, status: Omit<GitSyncStatus, 'at'>): void {
+  statusByRoot.set(root, { ...status, at: Date.now() });
+  lastRoot = root;
+}
 
 /**
  * Serialize all git operations through a promise-chain queue (mutex): each
@@ -67,15 +107,13 @@ let gitQueue: Promise<void> = Promise.resolve();
 
 /**
  * Return true iff `git rev-parse --is-inside-work-tree` (cwd=root) exits 0 and
- * prints "true". Cached per-root (repo status doesn't change during a session)
- * so /status calls are cheap.
+ * prints "true". A yes is cached per root so /status calls are cheap.
  */
 export async function isGitRepo(
   root: string,
   execFileFn: ExecFileFn = execFileAsync,
 ): Promise<boolean> {
-  const cached = gitRepoCache.get(root);
-  if (cached !== undefined) return cached;
+  if (knownRepos.has(root)) return true;
 
   let result = false;
   try {
@@ -85,7 +123,7 @@ export async function isGitRepo(
     result = false;
   }
 
-  gitRepoCache.set(root, result);
+  if (result) knownRepos.add(root);
   return result;
 }
 
@@ -93,8 +131,185 @@ export async function isGitRepo(
 // getLastGitSyncStatus — read the most recent attempt (for /status)
 // ---------------------------------------------------------------------------
 
-export function getLastGitSyncStatus(): GitSyncStatus | null {
-  return lastStatus;
+export function getLastGitSyncStatus(root: string | null = lastRoot): GitSyncStatus | null {
+  return (root !== null && statusByRoot.get(root)) || null;
+}
+
+/** Record that a requested sync did not run, and why. */
+export function recordSkippedSync(root: string, error: string): void {
+  record(root, { ok: false, error });
+}
+
+// ---------------------------------------------------------------------------
+// Publishing — push notes, and only notes
+// ---------------------------------------------------------------------------
+
+/** Did the remote refuse the push because it has commits we do not? */
+function isRejectedPush(err: unknown): boolean {
+  const text = String((err as { stderr?: string }).stderr ?? '').toLowerCase();
+  return text.includes('fetch first') || text.includes('non-fast-forward') || text.includes('cannot lock ref');
+}
+
+/** Where `git push` would send the current branch, and the local copy of that branch. */
+interface PushTarget {
+  remote: string;
+  ref: string;
+  tracking: string;
+}
+
+/** All plumbing runs at the top of the work tree, where git paths need no prefix. */
+class Repo {
+  private constructor(
+    private readonly run: ExecFileFn,
+    readonly top: string,
+    /** Notes folder relative to `top`, '/'-separated, no trailing slash. */
+    readonly notes: string,
+  ) {}
+
+  static async open(run: ExecFileFn, notesDir: string): Promise<Repo> {
+    // Asked from inside the notes folder, so git itself resolves links and case.
+    const ask = async (flag: string) =>
+      (await run('git', ['rev-parse', flag], { cwd: notesDir })).stdout.replace(/\r?\n$/, '');
+    return new Repo(run, await ask('--show-toplevel'), (await ask('--show-prefix')).replace(/\/$/, ''));
+  }
+
+  async git(args: string[], env?: Record<string, string>): Promise<string> {
+    const network = args[0] === 'push' || args[0] === 'fetch';
+    const { stdout } = await this.run('git', args, {
+      cwd: this.top,
+      ...(env ? { env } : {}),
+      ...(network ? { timeout: NETWORK_TIMEOUT_MS } : {}),
+    });
+    return stdout.trim();
+  }
+
+  /** Same, but `null` when git exits non-zero. */
+  async ask(args: string[]): Promise<string | null> {
+    return this.git(args).catch(() => null);
+  }
+
+  /** Build a tree in a throwaway index, so the owner's own index is never involved. */
+  async buildTree(fill: (git: (...args: string[]) => Promise<string>) => Promise<void>): Promise<string> {
+    const dir = await mkdtemp(join(tmpdir(), 'stikfix-index-'));
+    try {
+      const env = { GIT_INDEX_FILE: join(dir, 'index') };
+      await fill((...args) => this.git(args, env));
+      return await this.git(['write-tree'], env);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
+  async commitTree(tree: string, parents: string[], message: string): Promise<string> {
+    const sign = (await this.ask(['config', '--type=bool', 'commit.gpgsign'])) === 'true' ? ['-S'] : [];
+    return this.git(['commit-tree', ...sign, tree, ...parents.flatMap((p) => ['-p', p]), '-m', message]);
+  }
+
+  async isRebasing(): Promise<boolean> {
+    for (const name of ['rebase-merge', 'rebase-apply']) {
+      const path = await this.git(['rev-parse', '--git-path', name]);
+      if (existsSync(resolve(this.top, path))) return true;
+    }
+    return false;
+  }
+
+  async pushTarget(branch: string): Promise<PushTarget> {
+    const format = ['push:remotename', 'push', 'upstream', 'upstream:remoteref'].map((f) => `%(${f})`).join('%00');
+    const [remote, push, upstream, upstreamRef] = (await this.git(['for-each-ref', `--format=${format}`, branch])).split('\0');
+    if (!remote || !push) {
+      throw new Error('this branch has no upstream. Run "git push -u" once, then notes sync by themselves');
+    }
+    return { remote, tracking: push, ref: push === upstream ? upstreamRef : branch };
+  }
+}
+
+/**
+ * Publish everything under notes/ and nothing else. Never touches the owner's
+ * index or working tree, and never pushes a commit of theirs.
+ *
+ * Usually the local branch holds nothing unpublished but notes, and is pushed as
+ * it is. If the owner has unpushed work, the notes go into a commit of their own,
+ * based on the last state both sides share. Once pushed, that commit also becomes
+ * a parent of the local branch: git then knows the published note and the local
+ * one are the same, so later edits, deletions and pulls combine cleanly.
+ *
+ * Everything here names `branch` (a full ref), never HEAD: the owner may check out
+ * another branch while a push is running.
+ */
+async function publishNotes(repo: Repo, branch: string, message: string): Promise<void> {
+  const target = await repo.pushTarget(branch);
+  const head = await repo.git(['rev-parse', branch]);
+
+  for (let attempt = 0; ; attempt++) {
+    const remoteHead = await repo.ask(['rev-parse', '--verify', '-q', `${target.tracking}^{commit}`]);
+    if (!remoteHead) throw new Error('the remote does not have this branch yet. Run "git push -u" once');
+    const base = (await repo.ask(['merge-base', remoteHead, head]))?.split('\n')[0];
+    if (!base) throw new Error('this branch and the remote share no history');
+
+    const outsideNotes = ['--', ':/', `:(top,exclude,literal)${repo.notes}`];
+    // The second question catches edits made inside a merge commit.
+    const ownWork =
+      (await repo.git(['rev-list', '-n', '1', '--no-merges', '--full-history', `${remoteHead}..${head}`, ...outsideNotes])) ||
+      (await repo.git(['diff-tree', '-r', '--name-only', base, head, ...outsideNotes]));
+    const notesTip = ownWork ? await commitNotesOnly(repo, base, head, message) : head;
+    const publish = base === remoteHead ? notesTip : await mergeNotes(repo, base, remoteHead, notesTip);
+    try {
+      await repo.git(['push', target.remote, `${publish}:${target.ref}`]);
+    } catch (err) {
+      if (attempt >= 2 || !isRejectedPush(err)) throw err;
+      await repo.git(['fetch', target.remote]);
+      continue;
+    }
+    if (ownWork) await joinLocalBranch(repo, branch, head, notesTip, message);
+    return;
+  }
+}
+
+/** A commit on `base` whose notes/ is that of `head` and whose other files are unchanged. */
+async function commitNotesOnly(repo: Repo, base: string, head: string, message: string): Promise<string> {
+  const notesTree = await repo.ask(['rev-parse', '--verify', '-q', `${head}:${repo.notes}`]);
+  const tree = await repo.buildTree(async (git) => {
+    await git('read-tree', base);
+    await git('rm', '-r', '-f', '-q', '--cached', '--ignore-unmatch', '--', `:(top,literal)${repo.notes}`);
+    if (notesTree) await git('read-tree', `--prefix=${repo.notes}/`, notesTree);
+  });
+  return repo.commitTree(tree, [base], message);
+}
+
+/** Combine the notes with what others pushed, file by file, without a checkout. */
+async function mergeNotes(repo: Repo, base: string, remoteHead: string, notesTip: string): Promise<string> {
+  let tree: string;
+  try {
+    tree = await repo.buildTree(async (git) => {
+      await git('read-tree', '-i', '-m', '--aggressive', base, remoteHead, notesTip);
+    });
+  } catch {
+    // write-tree refuses while a file was changed on both sides.
+    throw new Error('the same note was changed on another computer too. Run "git pull"; the next note then syncs both');
+  }
+  return repo.commitTree(tree, [remoteHead, notesTip], 'stikfix: sync notes');
+}
+
+/**
+ * Record the published notes commit in the local branch's history. The files stay
+ * exactly as they are: only the parents change. Compare-and-swap, so a commit the
+ * owner makes at the same moment is built upon, never lost.
+ *
+ * Skipped when the branch no longer contains the note commit (reset or amended) or
+ * is being rebased. Claiming the published notes as merged there would make git
+ * treat the missing note as deleted.
+ */
+async function joinLocalBranch(
+  repo: Repo, branch: string, noteCommit: string, published: string, message: string,
+): Promise<void> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const head = await repo.git(['rev-parse', branch]);
+    if ((await repo.ask(['merge-base', '--is-ancestor', noteCommit, head])) === null) return;
+    if (await repo.isRebasing()) return;
+    const parents = head === noteCommit ? await repo.git(['rev-parse', `${head}^@`]) : head;
+    const joined = await repo.commitTree(`${head}^{tree}`, [...parents.split('\n'), published], message);
+    if ((await repo.ask(['update-ref', '-m', message, branch, joined, head])) !== null) return;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -125,10 +340,8 @@ function isNothingToCommit(err: unknown): boolean {
  *  3. `git commit -m "stikfix: note <NNNN>" -- <notesDir>` — pathspec-limited so it
  *     commits ONLY notes/, never the owner's other staged/unstaged code. A
  *     "nothing to commit" exit is treated as OK/no-op, not an error.
- *  4. `git push` — uses the current branch's upstream. On push failure (no upstream,
- *     non-fast-forward, …) the error is recorded but NO automatic pull/rebase is
- *     attempted (never mutate the owner's branch beyond adding the note commit).
- *     The commit is already local and safe.
+ *  4. Push the notes, and never the owner's own unpushed commits (see
+ *     publishNotes). A failure is recorded; the commit is already local and safe.
  *  5. Full success → record {ok:true}.
  *
  * Serialized through a module-level queue; catches ALL errors internally so it can
@@ -139,17 +352,30 @@ export function gitSyncNote(args: {
   notesDir: string;
   serial: number;
   execFileFn?: ExecFileFn;
+  busyAfterMs?: number;
 }): Promise<void> {
   const { root, notesDir, serial } = args;
   const run = args.execFileFn ?? execFileAsync;
+
+  // A hook or signing prompt may never return, and then every later note waits too.
+  // Killing git would leave its lock behind, so say what is going on instead.
+  const busy = setTimeout(() => record(root, { ok: false, error: GIT_BUSY }), args.busyAfterMs ?? BUSY_AFTER_MS);
+  busy.unref();
 
   // Chain onto the queue; the wrapped body never rejects.
   const next = gitQueue.then(async () => {
     try {
       if (!(await isGitRepo(root, run))) {
-        lastStatus = { ok: false, error: 'not a git repository', at: Date.now() };
+        record(root, { ok: false, error: NOT_A_GIT_REPO });
         return;
       }
+
+      // Branch and paths are pinned before the commit: the owner may switch branches at
+      // any time, and that can even remove the notes folder.
+      const repo = await Repo.open(run, notesDir);
+      const quiet = (...a: string[]) => run('git', a, { cwd: root }).then((r) => r.stdout.trim(), () => '');
+      const branch = await quiet('symbolic-ref', 'HEAD');
+      const before = branch && (await quiet('rev-parse', '--verify', '-q', branch));
 
       // Stage only the notes dir (absolute path is fine with cwd=root).
       await run('git', ['add', '--', notesDir], { cwd: root });
@@ -161,21 +387,25 @@ export function gitSyncNote(args: {
       } catch (commitErr) {
         if (isNothingToCommit(commitErr)) {
           // Note path already committed — treat as success/no-op.
-          lastStatus = { ok: true, at: Date.now() };
+          record(root, { ok: true });
           return;
         }
         throw commitErr;
       }
 
-      // Push to the current branch's upstream. On failure, record but do NOT
-      // pull/rebase — the commit is already local and safe.
-      await run('git', ['push'], { cwd: root });
+      if (!branch) throw new Error('no branch is checked out');
+      if ((await repo.git(['rev-parse', '--verify', '-q', branch])) === before) {
+        throw new Error('the branch was switched while the note was being committed. It is committed on the other branch');
+      }
+      await publishNotes(repo, branch, message);
 
-      lastStatus = { ok: true, at: Date.now() };
+      record(root, { ok: true });
     } catch (err) {
       const e = err as { message?: string; stderr?: string };
       const detail = (e.stderr && e.stderr.trim()) || e.message || String(err);
-      lastStatus = { ok: false, error: detail, at: Date.now() };
+      record(root, { ok: false, error: detail });
+    } finally {
+      clearTimeout(busy);
     }
   });
 
@@ -190,7 +420,8 @@ export function gitSyncNote(args: {
 
 /** @internal Reset cache/status/queue. Used by unit tests only. */
 export function __resetGitSyncStateForTests(): void {
-  gitRepoCache.clear();
-  lastStatus = null;
+  knownRepos.clear();
+  statusByRoot.clear();
+  lastRoot = null;
   gitQueue = Promise.resolve();
 }
