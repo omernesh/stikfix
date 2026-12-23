@@ -56,6 +56,30 @@ describe('the extension folder', () => {
     assert.equal(installedVersion(), '1.0.0');
   });
 
+  test('a copy that stopped halfway can be repeated or removed', () => {
+    const dir = extensionDir(home);
+    // A folder in place of a file makes the copy fail there, like a locked file on Windows.
+    const block = () => mkdirSync(join(dir, 'chunks', 'b.js', 'locked'), { recursive: true });
+
+    // An update keeps the old version's manifest until all other files are there.
+    installExtension(home, built);
+    build('1.1.0', 'b.js');
+    block();
+    assert.equal(installExtension(home, built).ok, false);
+    assert.equal(installedVersion(), '1.0.0');
+    rmSync(join(dir, 'chunks', 'b.js'), { recursive: true });
+    assert.equal(installExtension(home, built).ok, true);
+    assert.equal(installedVersion(), '1.1.0');
+    assert.ok(!existsSync(join(dir, 'chunks', 'a.js')));
+
+    // A first copy that has only got as far as the manifest.
+    rmSync(join(dir, 'chunks'), { recursive: true });
+    block();
+    assert.equal(installExtension(home, built).ok, false);
+    assert.equal(removeExtension(home).removed, true);
+    assert.ok(!existsSync(dir));
+  });
+
   test('is removed on uninstall', () => {
     installExtension(home, built);
     assert.equal(removeExtension(home).removed, true);

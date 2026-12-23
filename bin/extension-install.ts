@@ -39,18 +39,32 @@ export function installExtension(
     if (!existsSync(join(builtDir, 'manifest.json'))) {
       return { ok: false, path, error: `there is no built extension in ${builtDir}` };
     }
-    if (existsSync(path)) {
-      if (!isOurs(path)) return { ok: false, path, error: 'the folder holds something else; move it and run init again' };
-      // Built file names change between versions.
-      for (const name of readdirSync(path)) rmSync(join(path, name), { recursive: true, force: true });
+    if (existsSync(path) && !isOurs(path)) {
+      return { ok: false, path, error: 'the folder holds something else; move it and run init again' };
     }
-    // The manifest goes last: its version is what makes a loaded extension reload.
-    const manifest = join(builtDir, 'manifest.json');
-    cpSync(builtDir, path, { recursive: true, filter: (from) => from !== manifest });
-    cpSync(manifest, join(path, 'manifest.json'));
+    // The folder always holds a manifest of ours, so that a copy that stopped halfway can be
+    // repeated. In an existing folder the new one goes last: its version is what makes a
+    // loaded extension reload.
+    const from = join(builtDir, 'manifest.json');
+    const to = join(path, 'manifest.json');
+    if (!existsSync(to)) cpSync(from, to);
+    cpSync(builtDir, path, { recursive: true, filter: (file) => file !== from });
+    cpSync(from, to);
+    removeLeftovers(path, builtDir);
     return { ok: true, path };
   } catch (err) {
     return { ok: false, path, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/** Files of an older version; built file names change. They do no harm if they stay. */
+function removeLeftovers(path: string, builtDir: string): void {
+  try {
+    for (const name of readdirSync(path, { recursive: true }) as string[]) {
+      if (!existsSync(join(builtDir, name))) rmSync(join(path, name), { recursive: true, force: true });
+    }
+  } catch {
+    /* the next init tries again */
   }
 }
 
@@ -59,6 +73,10 @@ export function removeExtension(homeDir: string): { removed: boolean; path: stri
   const path = extensionDir(homeDir);
   try {
     if (existsSync(path) && isOurs(path)) {
+      // The manifest goes last, so that a removal that stopped halfway can be repeated.
+      for (const name of readdirSync(path)) {
+        if (name !== 'manifest.json') rmSync(join(path, name), { recursive: true, force: true });
+      }
       rmSync(path, { recursive: true, force: true });
       return { removed: true, path };
     }

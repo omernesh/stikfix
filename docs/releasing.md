@@ -27,6 +27,6 @@ This writes `stikfix.crx` and `update.xml` to `dist/crx`.
 Do both on the same day. `npx stikfix` has to match the extension.
 
 1. Create the GitHub release from the tag `v<version>`, with `stikfix-setup-<version>.exe`, `latest.json`, `stikfix.crx` and `update.xml`. Installed copies start updating as soon as it is the latest release.
-2. Publish the same commit to npm: `npm run build`, then `npm publish`.
+2. Publish the same commit to npm: `npm publish`. It builds the package first.
 
 `npm run build:installer` still builds everything on one Windows PC.

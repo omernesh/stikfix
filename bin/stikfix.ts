@@ -374,6 +374,7 @@ if (subcommand === 'init') {
 
   console.log('To keep the host up-to-date:');
   console.log('  npx --yes stikfix@latest init --root ' + root);
+  console.log('  Then restart the host if it is running.');
 
 // ---------------------------------------------------------------------------
 // uninstall subcommand
@@ -402,7 +403,7 @@ if (subcommand === 'init') {
 
   const extensionRemoval = removeExtension(homedir());
 
-  console.log('stikfix: native host unregistered.');
+  console.log('stikfix: native host unregistered. If the host is still running, stop it.');
   console.log('  manifest removed');
   console.log('  launcher files removed');
   console.log('  startup entry removed');

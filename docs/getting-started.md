@@ -39,7 +39,7 @@ Same destination, by hand — this is the path for macOS, Linux, or building the
 **1. Install the host:**
 
 ```bash
-npx stikfix init --root /path/to/your/project
+npx --yes stikfix@latest init --root /path/to/your/project
 ```
 
 One command registers the native-messaging host for Chrome and Edge, writes config pointing at your project, drops a **"Stikfix Host" launcher on your Desktop**, puts the extension in `stikfix-extension` in your home folder, and auto-installs the **review-notes** skill (`--no-skill` to skip it).

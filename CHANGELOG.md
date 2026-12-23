@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pairing happens by itself.
 - **Set these again:** "Sync notes to git" (it starts switched off), the folder for each site (you are asked at the first note), the hints setting, and the toolbar pin.
 - **Loaded the extension by hand?** Remove the old one on the extensions page, then load the new folder. If you use `npx stikfix`, run `npx --yes stikfix@latest init --root <your project>` again so the new extension can pair.
-- **Smart App Control will probably block the installer** and `stikfix-host.exe` on PCs where it is on, because our programs are not signed. On those PCs, use the [developer path](README.md#developer-path-macos-linux-or-from-source-on-windows), which runs on Node.js instead.
+- **Smart App Control will probably block the installer** and `stikfix-host.exe` on PCs where it is on, because our programs are not signed. On those PCs, use the [developer path](README.md#developer-path-macos-linux-or-from-source-on-windows), which runs on Node.js instead. **If stikfix was installed with the installer, first** stop the host in the tray icon and uninstall stikfix in Windows. After that, run `npx --yes stikfix@latest init`. The other way round, the uninstaller removes what `init` has just set up.
 
 ### Changed
 - **Windows installer:** it now says what it changes on your PC before it starts. The host shows up in Windows as "Stikfix" instead of "Node.js".
