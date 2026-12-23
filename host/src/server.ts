@@ -17,7 +17,7 @@ import { withSerialLock, getNextSerial } from './serial.js';
 import { writeNote } from './write-note.js';
 import { listAnnotations, editNote, deleteNote } from './read-note.js';
 import { validateChosenFolder } from './validate-folder.js';
-import { isGitRepo, getLastGitSyncStatus, gitSyncNote } from './git-sync.js';
+import { isGitRepo, getLastGitSyncStatus, gitSyncNote, NOT_A_GIT_REPO } from './git-sync.js';
 import { getUpdateState } from './update-check.js';
 import type { Config, AnnotationPayload } from './types.js';
 
@@ -52,16 +52,21 @@ class InvalidTargetDirError extends Error {
  *
  * @throws InvalidTargetDirError (→ HTTP 400) when a non-empty targetDir is invalid.
  */
-function resolveNotesDir(cfg: Config, targetDir?: string): string {
+function resolveNotesDir(cfg: Config, targetDir?: string, create = true): string {
   if (typeof targetDir === 'string' && targetDir.length > 0) {
     const valid = validateChosenFolder(targetDir);
     if (!valid) throw new InvalidTargetDirError();
     const dir = join(valid, 'notes');
-    ensureNotesDir(dir);
+    if (create) ensureNotesDir(dir);
     return dir;
   }
   // No targetDir → identical behavior to today (back-compat / --root default).
   return cfg.notesDir;
+}
+
+/** The project folder that owns `notesDir` (as returned by resolveNotesDir). */
+function projectOf(cfg: Config, notesDir: string): string {
+  return notesDir === cfg.notesDir ? cfg.root : dirname(notesDir);
 }
 
 // ---------------------------------------------------------------------------
@@ -200,12 +205,13 @@ async function handleAnnotation(
 
   // git-sync (opt-in) runs in the project that OWNS the note: for a folder-mapped
   // note that is the target folder, not this host's own root.
-  const doSync = cfg.gitSync === true || payload.gitSync === true;
-  const syncRoot = notesDir === cfg.notesDir ? cfg.root : dirname(notesDir);
+  // The host's own --git-sync setting speaks for its own project only.
+  const doSync = payload.gitSync === true || (cfg.gitSync === true && notesDir === cfg.notesDir);
+  const syncRoot = projectOf(cfg, notesDir);
   // This note's sync has not run yet, so report how the previous one went — the
   // only chance to tell the user that notes are piling up on this computer.
   const previous = doSync ? getLastGitSyncStatus(syncRoot) : null;
-  const syncError = previous && !previous.ok ? previous.error : undefined;
+  const syncError = previous && !previous.ok && previous.error !== NOT_A_GIT_REPO ? previous.error : undefined;
   sendJson(res, 200, { ok: true, file, serial, ...(syncError ? { syncError } : {}) });
 
   // AFTER the 200, outside the lock, and fire-and-forget so Send stays instant.
@@ -231,6 +237,15 @@ async function handleListAnnotations(
     includeDone: params.get('done') === '1',
   });
   sendJson(res, 200, { ok: true, pins });
+}
+
+/**
+ * GET /git-status[?targetDir=] — git facts for the project a note would go to.
+ * /status covers only this host's own project; one host can serve several.
+ */
+async function handleGitStatus(req: http.IncomingMessage, res: http.ServerResponse, cfg: Config): Promise<void> {
+  const root = projectOf(cfg, resolveNotesDir(cfg, queryOf(req).get('targetDir') ?? undefined, false));
+  sendJson(res, 200, { ok: true, gitRepo: await isGitRepo(root), gitSyncStatus: getLastGitSyncStatus(root) });
 }
 
 /** PUT /annotation/<serial> — replace the comment in place and re-mark the note unread. */
@@ -321,6 +336,7 @@ async function dispatch(
   const handler =
     method === 'POST' && path === '/annotation' ? () => handleAnnotation(req, res, cfg)
     : method === 'GET' && path === '/annotations' ? () => handleListAnnotations(req, res, cfg)
+    : method === 'GET' && path === '/git-status' ? () => handleGitStatus(req, res, cfg)
     : method === 'GET' && path === '/screenshot' ? () => handleGetScreenshot(req, res, cfg)
     : method === 'PUT' && serial !== null ? () => handleEditAnnotation(req, res, cfg, serial)
     : method === 'DELETE' && serial !== null ? () => handleDeleteAnnotation(req, res, cfg, serial)

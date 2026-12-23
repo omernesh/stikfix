@@ -12,7 +12,7 @@ import { rootFromNotesDir } from './path-utils.js';
 import type { HostEntry } from './types.js';
 
 /** Comparable form of an absolute path: '/' separators, no trailing separator, case-folded on Windows. */
-function canonicalPath(p: string): string {
+export function canonicalPath(p: string): string {
   const windows = /^[A-Za-z]:[\\/]/.test(p) || p.startsWith('\\\\');
   // A backslash is a legal filename character on POSIX — only fold it for Windows paths.
   const unified = (windows ? p.replace(/\\/g, '/') : p).replace(/\/+$/, '');
