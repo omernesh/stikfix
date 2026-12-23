@@ -58,8 +58,11 @@ jobs:
 
       - name: Install Inno Setup
         run: |
-          choco install innosetup --version=6.7.3 --allow-downgrade --no-progress -y
-          if ($LASTEXITCODE) { throw 'Inno Setup was not installed' }
+          $file = "$env:RUNNER_TEMP\innosetup.exe"
+          Invoke-WebRequest https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe -OutFile $file
+          if ((Get-FileHash $file).Hash -ne '9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732') { throw 'Inno Setup has the wrong checksum' }
+          $setup = Start-Process $file '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/ALLUSERS' -PassThru -Wait
+          if ($setup.ExitCode) { throw 'Inno Setup was not installed' }
 
       - name: Build the extension and the host
         id: build
