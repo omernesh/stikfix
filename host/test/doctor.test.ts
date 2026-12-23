@@ -19,7 +19,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseRegDefaultOutput, parseRegValues, collectDoctorResult } from '../src/doctor.js';
+import { parseRegDefaultOutput, parseRegValues, collectDoctorResult, describeForcelist } from '../src/doctor.js';
+import { RETIRED_EXTENSION_ID, STABLE_EXTENSION_ID } from '../src/extension-id.js';
 
 describe('parseRegDefaultOutput', () => {
   test('extracts the (Default) REG_SZ value from reg QUERY /ve output', () => {
@@ -44,7 +45,7 @@ describe('parseRegValues', () => {
   test('extracts every named REG_SZ value, ignoring the header line', () => {
     const output = [
       'HKEY_LOCAL_MACHINE\\Software\\Policies\\Google\\Chrome\\ExtensionInstallForcelist',
-      '    1    REG_SZ    ccdfmbhdcafhmnnnfjpbhgebfkfgjgca;https://example.com/update.xml',
+      `    1    REG_SZ    ${STABLE_EXTENSION_ID};https://example.com/update.xml`,
       '    2    REG_SZ    otherextensionid00000000000000aa;https://example.com/other.xml',
       '',
     ].join('\r\n');
@@ -52,7 +53,7 @@ describe('parseRegValues', () => {
     assert.strictEqual(values.length, 2);
     assert.deepStrictEqual(values[0], {
       name: '1',
-      data: 'ccdfmbhdcafhmnnnfjpbhgebfkfgjgca;https://example.com/update.xml',
+      data: `${STABLE_EXTENSION_ID};https://example.com/update.xml`,
     });
     assert.deepStrictEqual(values[1], {
       name: '2',
@@ -66,6 +67,31 @@ describe('parseRegValues', () => {
       parseRegValues('ERROR: The system was unable to find the specified registry key or value.'),
       [],
     );
+  });
+});
+
+describe('describeForcelist', () => {
+  const url = 'https://example.com/update.xml';
+  const now = `${STABLE_EXTENSION_ID};${url}`;
+  const old = `${RETIRED_EXTENSION_ID};${url}`;
+
+  test('passes when only the current extension is listed', () => {
+    assert.deepStrictEqual(describeForcelist(['other;x', now], STABLE_EXTENSION_ID), {
+      status: 'pass',
+      line: `OK (update_url=${url})`,
+    });
+  });
+
+  test('warns about the old extension, alone or beside the new one', () => {
+    for (const entries of [[old], [old, now], [now, old]]) {
+      const { status, line } = describeForcelist(entries, STABLE_EXTENSION_ID);
+      assert.strictEqual(status, 'warn');
+      assert.match(line, /old extension .* run the latest installer/);
+    }
+  });
+
+  test('warns when it is not listed', () => {
+    assert.strictEqual(describeForcelist(['other;x'], STABLE_EXTENSION_ID).status, 'warn');
   });
 });
 
@@ -88,7 +114,7 @@ describe('collectDoctorResult — isolated tmp home/root', () => {
     const result = await collectDoctorResult({
       home: tmpHome,
       rootOverride: tmpRoot,
-      extensionIdOverride: 'ccdfmbhdcafhmnnnfjpbhgebfkfgjgca',
+      extensionIdOverride: STABLE_EXTENSION_ID,
     });
 
     assert.strictEqual(result.checks.length, 7);

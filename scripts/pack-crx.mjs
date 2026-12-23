@@ -2,8 +2,7 @@
 /**
  * Packs the built extension (.output/chrome-mv3) into a CRX3 file signed with
  * the project's private key (.keys/stikfix-extension.pem), and asserts the
- * resulting extension ID matches the pinned ID baked into wxt.config.ts's
- * manifest.key (ccdfmbhdcafhmnnnfjpbhgebfkfgjgca).
+ * resulting extension ID matches the one in .keys/extension-id.txt.
  *
  * Usage:
  *   node scripts/pack-crx.mjs [--src <dir>] [--key <pem>] [--out <crx>]
@@ -15,10 +14,9 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import crx3 from 'crx3';
 
-const EXPECTED_EXTENSION_ID = 'ccdfmbhdcafhmnnnfjpbhgebfkfgjgca';
-
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, '..');
+const EXPECTED_EXTENSION_ID = readFileSync(join(repoRoot, '.keys', 'extension-id.txt'), 'utf8').trim();
 
 const { values } = parseArgs({
   options: {

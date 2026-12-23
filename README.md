@@ -77,7 +77,7 @@ stikfix keeps itself current with **no reinstalling by hand**:
 
 The **system-tray icon** is also your at-a-glance host status: green when the host is running, and its menu lets you open the notes folder, stop the host, or apply a pending update.
 
-> Already on an older build? Install the latest `stikfix-setup-<version>.exe` once; from then on, every future version offers itself from the tray with a single click.
+> **On 1.7.1 or older?** Run the latest `stikfix-setup-<version>.exe` once, or click the update in the tray icon. The extension got a new ID, so the old one can't update itself. Your notes stay where they are; see the [changelog](CHANGELOG.md) for the few settings to set again.
 
 ### Developer path (macOS, Linux, or from source on Windows)
 

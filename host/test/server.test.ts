@@ -14,6 +14,7 @@ import { execFileSync } from 'node:child_process';
 import { gitSyncNote } from '../src/git-sync.js';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
+import { STABLE_EXTENSION_ID } from '../src/extension-id.js';
 import { createHostServer } from '../src/server.js';
 import { resolveConfig, ensureNotesDir } from '../src/config.js';
 import type { Config } from '../src/types.js';
@@ -25,7 +26,7 @@ import * as http from 'node:http';
 
 const TEST_TOKEN = 'test-token-fixed-abcdef1234567890';
 
-const EXTENSION_ORIGIN = 'chrome-extension://ccdfmbhdcafhmnnnfjpbhgebfkfgjgca';
+const EXTENSION_ORIGIN = `chrome-extension://${STABLE_EXTENSION_ID}`;
 
 interface TestFixture {
   cfg: Config;
