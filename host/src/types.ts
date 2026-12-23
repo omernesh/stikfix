@@ -70,6 +70,11 @@ export interface AnnotationPayload {
    * CLI/machine default cfg.gitSync via OR: a note is synced if either is true.
    */
   gitSync?: boolean;
+  /**
+   * Same value on every attempt to send one note, so a retry after a lost reply
+   * does not write it twice. Not persisted. Absent from older extensions.
+   */
+  requestId?: string;
 }
 
 export interface Config {

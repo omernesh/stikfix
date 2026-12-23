@@ -13,6 +13,7 @@ import { readFile } from 'node:fs/promises';
 import { join, basename, dirname } from 'node:path';
 import { VERSION, ensureNotesDir } from './config.js';
 import { privateFilesWarning } from './private-files.js';
+import { findSent, rememberSent, sendKey } from './sent-notes.js';
 import { checkToken, readBody, isInsideDir } from './security.js';
 import { withSerialLock, getNextSerial } from './serial.js';
 import { writeNote } from './write-note.js';
@@ -209,10 +210,16 @@ async function handleAnnotation(
   const notesDir = resolveNotesDir(cfg, targetDir);
 
   // Serial assignment + write are atomic under the lock (D-03 / Pitfall 3).
+  // The repeat check is inside it too: a retry can arrive while the first is written.
+  const key = sendKey(notesDir, payload);
   let serialNum = 0;
   const { file, serial } = await withSerialLock(async () => {
+    const earlier = findSent(key);
+    if (earlier) return earlier;
     serialNum = getNextSerial(notesDir);
-    return writeNote(notesDir, payload, serialNum);
+    const note = await writeNote(notesDir, payload, serialNum);
+    rememberSent(key, note);
+    return note;
   });
 
   // git-sync (opt-in) runs in the project that OWNS the note: for a folder-mapped
@@ -226,7 +233,8 @@ async function handleAnnotation(
   sendJson(res, 200, { ok: true, file, serial, ...(syncError ? { syncError } : {}) });
 
   // AFTER the 200, outside the lock, and fire-and-forget so Send stays instant.
-  if (doSync) {
+  // serialNum 0 = a repeat; the first attempt already synced this note.
+  if (doSync && serialNum > 0) {
     void gitSyncNote({ root: syncRoot, notesDir, serial: serialNum }).catch(() => {});
   }
 }

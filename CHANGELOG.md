@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **No more dialogs when Windows starts.** The sign-in launcher could show a script error, for example when the project folder is on a network drive that is not connected yet. It now waits up to two minutes for the folder, stays quiet, and writes the result to `stikfix-launch.log`. Starting the host yourself now tells you if it did not start; it used to say "running" either way.
 - **Security: your pairing token stays out of your git repo.** The host now lists `.stikfix-token` and `.stikfix-port` in the project's local `.git/info/exclude`, so `git add` skips them. If they are already committed, the popup and `stikfix doctor` tell you how to remove them; stikfix does not change your repo itself.
 - **Security: web pages can no longer read your project's path and name from the host.** Only the browser extension and programs on your computer can.
+- **No duplicate note when a reply gets lost.** Pressing Send again returns the note that was already saved.
 
 ## [1.7.1] - 2026-07-18
 

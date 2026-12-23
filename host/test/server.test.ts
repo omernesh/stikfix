@@ -253,6 +253,49 @@ describe('stikfix-host server integration', () => {
   });
 
   // -------------------------------------------------------------------------
+  // The same note sent twice (lost reply) is written once
+  // -------------------------------------------------------------------------
+  describe('repeated sends', () => {
+    const post = async (extra: Record<string, unknown>) => {
+      const res = await fetch(`${fixture.baseUrl}/annotation`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Stikfix-Token': TEST_TOKEN },
+        body: JSON.stringify({
+          mode: 'free', comment: 'repeat me', page: { url: 'http://localhost/r', title: 'r' },
+          viewport: { width: 1, height: 1, devicePixelRatio: 1 }, ...extra,
+        }),
+      });
+      return { status: res.status, ...((await res.json()) as { file?: string; serial?: string }) };
+    };
+
+    it('returns the first result, also when both arrive together', async () => {
+      const [a, b] = await Promise.all([post({ requestId: 'r1' }), post({ requestId: 'r1' })]);
+      const c = await post({ requestId: 'r1' });
+      assert.equal(a.status, 200);
+      assert.ok(a.file);
+      assert.equal(b.file, a.file);
+      assert.deepEqual(c, a);
+      assert.ok(!readFileSync(a.file, 'utf8').includes('r1'), 'the id is not written to the note');
+    });
+
+    it('text changed between attempts is written, not dropped', async () => {
+      const a = await post({ requestId: 'r2' });
+      const b = await post({ requestId: 'r2', comment: 'repeat me, with more' });
+      assert.notEqual(b.file, a.file);
+    });
+
+    it('a failed attempt is not remembered', async () => {
+      const shot = (dataUrl: string) => ({ requestId: 'r3', screenshots: [{ kind: '+1', mime: 'image/png', dataUrl }] });
+      assert.equal((await post(shot('data:image/png;base64,AAAA'))).status, 400);
+      assert.equal((await post(shot('data:image/png;base64,iVBORw0KGgo='))).status, 200);
+    });
+
+    it('identical notes without an id (older extension) are both written', async () => {
+      assert.notEqual((await post({})).file, (await post({})).file);
+    });
+  });
+
+  // -------------------------------------------------------------------------
   // POST /annotation — malformed JSON -> 400
   // -------------------------------------------------------------------------
   it('POST /annotation with malformed JSON returns 400', async () => {

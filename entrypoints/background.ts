@@ -503,7 +503,10 @@ async function handleSendAnnotation(
   //    This is the ONLY fetch to 127.0.0.1 in the extension (T-03-04).
   //    For folder-mapped origins, targetDir rides in the POST body; the host
   //    re-validates it and confines the write to <targetDir>/notes (D-04).
-  let sendBody: unknown = targetDir !== undefined ? { ...payload, targetDir } : payload;
+  // requestId covers relayFetchWithRepair's own retry; cards bring one that also
+  // survives the user pressing Send again.
+  const identified = { ...payload, requestId: payload.requestId ?? crypto.randomUUID() };
+  let sendBody: unknown = targetDir !== undefined ? { ...identified, targetDir } : identified;
 
   // git-sync (opt-in): read fresh (not via `state.prefs` — StorageState.prefs
   // in lib/types.ts, out of scope for this change, doesn't declare gitSync
