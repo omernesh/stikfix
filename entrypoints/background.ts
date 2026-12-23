@@ -492,8 +492,9 @@ async function handleSendAnnotation(
   // git-sync (opt-in), switched on per folder: ask about the folder this note goes
   // to, never about the host. Omitted entirely when off.
   const gitSync = await loadGitSync();
-  if (gitSyncEnabled(gitSync, targetDir ?? hostRoot(host))) {
-    sendBody = { ...(sendBody as Record<string, unknown>), gitSync: true };
+  const project = targetDir ?? hostRoot(host);
+  if (gitSyncEnabled(gitSync, project)) {
+    sendBody = { ...(sendBody as Record<string, unknown>), gitSync: true, gitSyncFolder: project };
   }
 
   const requestBody = JSON.stringify(sendBody);
