@@ -237,6 +237,16 @@ describe('reconcileRegistry', () => {
     assert.ok('proj-offline' in result, 'stale host must be retained (not evicted)');
   });
 
+  test('offline host loses its port once another host is found on it (issue #2)', () => {
+    const persisted: Record<string, HostEntry> = {
+      gone: makeEntry({ name: 'gone', port: 39240, token: 'tok' }),
+    };
+    const result = reconcileRegistry(persisted, [makeEntry({ name: 'taker', port: 39240 })], {});
+    assert.strictEqual(result['gone'].port, 0);
+    assert.strictEqual(result['gone'].token, 'tok', 'pairing is kept for when it comes back');
+    assert.strictEqual(result['taker'].port, 39240);
+  });
+
   test('token from tokens map beats token in persisted registry entry', () => {
     const persisted: Record<string, HostEntry> = {
       'proj-a': makeEntry({ name: 'proj-a', port: 39240, token: 'old-token' }),

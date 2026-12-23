@@ -44,6 +44,9 @@ import {
 } from '../lib/storage.js';
 import { discoverHosts, probePort } from '../lib/discovery.js';
 import { resolveRoute, reconcileRegistry } from '../lib/routing.js';
+import { hostRoot, pickHostForFolder, samePath } from '../lib/host-match.js';
+import { describeErrorResponse, relayFetchWithRepair } from '../lib/relay.js';
+import type { RelayDeps } from '../lib/relay.js';
 // Explicit import (matches what WXT auto-import injects) so this module also
 // type-checks and runs under the plain-Node lib test pipeline (tsconfig.lib).
 import { defineBackground } from 'wxt/utils/define-background';
@@ -176,24 +179,6 @@ async function recordRecent(
 }
 
 /**
- * Return a paired host (one whose token is set). For v1 there is a single paired
- * host (one native-paired project), so the first token-bearing entry is used.
- * The returned HostEntry carries the authoritative token from sfxTokens.
- */
-function getActivePairedHost(
-  registry: Record<string, HostEntry>,
-  tokens: Record<string, string>
-): HostEntry | null {
-  for (const name of Object.keys(registry)) {
-    const token = tokens[name] ?? registry[name].token ?? null;
-    if (token) {
-      return { ...registry[name], token };
-    }
-  }
-  return null;
-}
-
-/**
  * Shared route resolution for the read/edit/delete/screenshot relays (D-04).
  *
  * Mirrors handleSendAnnotation precedence: origin→folder (paired host +
@@ -211,7 +196,7 @@ function resolveFolderAwareRoute(
   | { ok: false; error: string; reason?: 'unmapped' } {
   const mappedValue = state.originMap[origin];
   if (isFolderValue(mappedValue)) {
-    const paired = getActivePairedHost(state.registry, state.tokens);
+    const paired = pickHostForFolder(state.registry, state.tokens, mappedValue);
     if (!paired) return { ok: false, error: 'Pair with the host first' };
     return { ok: true, host: paired, targetDir: mappedValue };
   }
@@ -334,11 +319,15 @@ async function handleGetRoute(
   // precede resolveRoute so a folder mapping is never misread as "unmapped".
   const mappedValue = state.originMap[origin];
   if (isFolderValue(mappedValue)) {
-    const paired = getActivePairedHost(state.registry, state.tokens);
+    const paired = pickHostForFolder(state.registry, state.tokens, mappedValue);
     if (paired) {
-      // Surface the folder as the label's notesDir (display only — the host
-      // re-validates the real targetDir on every write).
-      return { ok: true, host: { ...paired, notesDir: mappedValue } };
+      // Label the chip with the folder, not with whichever host serves it —
+      // pairing one project's name with another's path misled users (issue #2).
+      // Display only: the host re-validates the real targetDir on every write.
+      return {
+        ok: true,
+        host: { ...paired, notesDir: mappedValue, displayName: basenameOf(mappedValue) },
+      };
     }
     // Folder mapped but no paired host yet — fall through to the dropdown so the
     // user can pair, rather than dead-ending.
@@ -436,127 +425,22 @@ async function handleSetRoute(
   return { ok: false, error: 'Route resolve failed after SET_ROUTE persist' };
 }
 
-/**
- * Injectable dependencies for relayFetchWithRepair. Defaults bind to the real
- * SW singletons (live fetch / discovery / storage); tests override them to drive
- * the self-heal deterministically. Internal only — not part of the message
- * protocol and never crosses the SW↔content-script boundary.
- */
-export interface RelayDeps {
-  fetchImpl?: typeof fetch;
-  discover?: () => Promise<HostEntry[]>;
-  loadRegistry?: () => Promise<Record<string, HostEntry>>;
-  saveRegistry?: (registry: Record<string, HostEntry>) => Promise<void>;
-  loadTokens?: () => Promise<Record<string, string>>;
-  repair401?: () => Promise<{ ok: true; name: string } | { ok: false; error: string }>;
-}
-
-/**
- * Relay a fetch to the host with TWO bounded self-healing recoveries:
- *
- *  1. NETWORK ERROR (the underlying fetch REJECTS — connection refused). The
- *     dominant cause is port drift: the host restarted onto a DIFFERENT free
- *     port in the 39240–39260 discovery range while Chrome stayed open, so the
- *     port cached in sfxRegistry is stale and every relay dead-ends. We re-run
- *     discoverHosts(), locate the intended host (by name; else the sole live
- *     host as a single-host fallback, mirroring resolveRoute's semantics),
- *     PERSIST its corrected port into sfxRegistry (preserving token + other
- *     fields), rebuild the URL on the new port and retry ONCE. If discovery
- *     finds nothing (host truly down) the ORIGINAL error is rethrown so the
- *     caller's existing catch still surfaces the visible "Host unreachable"
- *     toast — no silent success, no dropped note (a dropped note is a
- *     regression).
- *
- *  2. HTTP 401 (stale token after a host restart): re-pair with the native host
- *     (refreshing sfxTokens) and retry ONCE with the fresh token.
- *
- * The request is addressed by `path` — everything AFTER `http://127.0.0.1:PORT`
- * (e.g. "/annotation" or "/annotations?url=...") — NOT a full URL, so the URL
- * can be rebuilt against a repaired port. Both repairs are bounded to a single
- * retry each (no unbounded loops); a network retry that then 401s is still
- * handled. Only the port and the X-Stikfix-Token header ever change on retry;
- * caller init (method/headers/body) is preserved verbatim.
- */
-export async function relayFetchWithRepair(
-  host: HostEntry,
-  path: string,
-  init: RequestInit,
-  token: string,
-  deps: RelayDeps = {},
-): Promise<Response> {
-  const fetchImpl = deps.fetchImpl ?? fetch;
-  const discover = deps.discover ?? discoverHosts;
-  const loadRegistry = deps.loadRegistry ?? (() => sfxRegistry.getValue());
-  const saveRegistry = deps.saveRegistry ?? ((r: Record<string, HostEntry>) => sfxRegistry.setValue(r));
-  const loadTokens = deps.loadTokens ?? (() => sfxTokens.getValue());
-  const repair401 = deps.repair401 ?? handlePairNative;
-
-  const buildUrl = (port: number): string => `http://127.0.0.1:${port}${path}`;
-  const withToken = (t: string): RequestInit => ({
-    ...init,
-    headers: { ...(init.headers as Record<string, string> | undefined), 'X-Stikfix-Token': t },
-  });
-
-  let activePort = host.port;
-
-  // Attempt 1 — the cached port. A REJECTION here is connection-refused (host
-  // down or port drifted). A resolved Response (even non-2xx) skips the port
-  // repair and flows to the 401 branch below.
-  let resp: Response;
-  try {
-    resp = await fetchImpl(buildUrl(activePort), withToken(token));
-  } catch (netErr: unknown) {
-    const repairedPort = await repairPort();
-    if (repairedPort === null) {
-      // Host truly down — no live host discovered. Rethrow the ORIGINAL error so
-      // the caller's existing catch still produces the "Host unreachable" toast.
-      throw netErr;
-    }
-    activePort = repairedPort;
-    // Retry ONCE against the rediscovered port. A second rejection propagates to
-    // the caller's catch (still bounded, still no silent success).
-    resp = await fetchImpl(buildUrl(activePort), withToken(token));
-  }
-
-  // 401 token-rotation recovery (unchanged behavior — same port, fresh token).
-  if (resp.status === 401) {
-    const repaired = await repair401();
-    if (repaired.ok) {
-      const freshTokens = await loadTokens();
-      const freshToken = freshTokens[host.name];
-      if (freshToken) resp = await fetchImpl(buildUrl(activePort), withToken(freshToken));
-    }
-  }
-  return resp;
-
-  /**
-   * Re-discover and locate the intended host after a network-level fetch
-   * rejection. Returns the port to retry on — persisting the corrected port into
-   * sfxRegistry when it differs from the stale cached port so subsequent relays
-   * skip re-discovery — or null when no live host is found (caller rethrows).
-   */
-  async function repairPort(): Promise<number | null> {
-    const discovered = await discover();
-    // Match by name first; else fall back to the sole live host (mirrors
-    // resolveRoute's singleHostFallback semantics).
-    let match = discovered.find((h) => h.name === host.name);
-    if (!match && discovered.length === 1) match = discovered[0];
-    if (!match) return null;
-
-    if (match.port !== activePort) {
-      // Persist the corrected port under the LIVE host's name, preserving its
-      // token and refreshing origins/notesDir (mirrors reconcileRegistry for a
-      // single host) so the next relay uses the healed port directly.
-      const [registry, tokens] = await Promise.all([loadRegistry(), loadTokens()]);
-      registry[match.name] = {
-        ...match,
-        token: tokens[match.name] ?? registry[match.name]?.token ?? match.token ?? null,
-      };
-      await saveRegistry(registry);
-    }
-    return match.port;
-  }
-}
+/** Live bindings for the self-healing relay (lib/relay.ts). */
+const relayDeps: RelayDeps = {
+  fetchImpl: fetch,
+  discover: discoverHosts,
+  saveDiscovered: async (discovered) => {
+    const [registry, tokens] = await Promise.all([sfxRegistry.getValue(), sfxTokens.getValue()]);
+    await sfxRegistry.setValue(reconcileRegistry(registry, discovered, tokens));
+  },
+  loadTokens: () => sfxTokens.getValue(),
+  fetchToken: async (host) => {
+    const root = hostRoot(host);
+    // Without a root the native host would answer for its DEFAULT project.
+    if (!root) return { ok: false, error: 'its project folder is unknown' };
+    return fetchTokenViaNative(root, host);
+  },
+};
 
 /**
  * SEND_ANNOTATION — the single localhost relay fetch (EXT-05, T-03-01, T-03-04).
@@ -591,7 +475,7 @@ async function handleSendAnnotation(
   const mappedValue = state.originMap[origin];
   if (isFolderValue(mappedValue)) {
     // (1) Folder-mapped origin — send to the paired host with the chosen folder.
-    const paired = getActivePairedHost(state.registry, state.tokens);
+    const paired = pickHostForFolder(state.registry, state.tokens, mappedValue);
     if (!paired) {
       return { ok: false, error: 'Pair with the host first' };
     }
@@ -638,20 +522,20 @@ async function handleSendAnnotation(
 
   const requestBody = JSON.stringify(sendBody);
 
-  // Single shared relay with token-rotation recovery: on 401 (stale cached token
-  // after a host restart) it auto re-pairs and retries the SAME body once with
-  // the fresh token. A persistent 401 falls through to the mapping below.
   let resp: Response;
   try {
     resp = await relayFetchWithRepair(
       host,
-      '/annotation',
-      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: requestBody },
-      host.token,
+      {
+        path: '/annotation',
+        init: { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: requestBody },
+        targetDir,
+      },
+      relayDeps,
     );
   } catch (e: unknown) {
-    // Host down or network error — never throw to content script (REL-01)
-    return { ok: false, error: `Host unreachable: ${String(e)}` };
+    // Never throw to the content script (REL-01)
+    return { ok: false, error: errorMessage(e) };
   }
 
   // 5. Map host response → SfxResponse (200 / 401 / 400 / 413)
@@ -673,17 +557,7 @@ async function handleSendAnnotation(
     return { ok: false, error: 'Malformed host response (missing file/serial)' };
   }
 
-  // Non-2xx: parse error body if possible
-  let errBody: { error?: string } = {};
-  try {
-    errBody = (await resp.json()) as { error?: string };
-  } catch {
-    // Body not JSON
-  }
-  return {
-    ok: false,
-    error: errBody.error ?? `HTTP ${resp.status}`,
-  };
+  return { ok: false, error: await describeErrorResponse(resp, host.name) };
 }
 
 // ---------------------------------------------------------------------------
@@ -708,69 +582,73 @@ interface PinDescriptor {
   fixedIn?: string;
 }
 
-async function handleListAnnotations(
-  tabId: number,
-  scope?: 'all',
-  includeDone?: boolean
-): Promise<{ ok: true; pins: PinDescriptor[] } | { ok: false; error: string }> {
-  // 1. Re-read storage (MV3 SW may have been recycled — Pitfall 1)
-  const state = await loadStorageState();
+type RelayFailure = { ok: false; error: string; reason?: 'unmapped' };
 
-  // 2. Derive URL from the tab (anti-spoof — T-06-01 / T-03-01)
+function errorMessage(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+/**
+ * Shared relay for the pin read/edit/delete/screenshot verbs: re-reads storage
+ * (Pitfall 1), derives the URL from the tab — never from the message (T-06-01) —
+ * resolves the route, and performs the self-healing fetch. Never throws.
+ */
+async function relayForTab(
+  tabId: number,
+  path: string | ((tabUrl: string) => string),
+  init: RequestInit,
+): Promise<{ ok: true; resp: Response } | RelayFailure> {
+  const state = await loadStorageState();
   const tab = await chrome.tabs.get(tabId);
   if (!tab.url) {
     return { ok: false, error: 'Cannot determine tab URL' };
   }
-  const origin = new URL(tab.url).origin;
 
-  // 3. Resolve route (D-04: origin→folder ▸ origin→host)
-  const route = resolveFolderAwareRoute(origin, state);
-  if (!route.ok) {
-    // A fresh, unmapped origin simply has no pins to show yet — return an empty
-    // list instead of surfacing a "Could not load pins — No host mapped" toast
-    // on every new site (REL-01: no scary error for a benign state). Pins load
-    // once the origin is mapped (the chip dropdown / first-note dialog), via the
-    // onSent re-fetch. Real errors (e.g. "Pair with the host first") still flow.
-    if (route.reason === 'unmapped') return { ok: true, pins: [] };
-    return route;
-  }
+  // D-04: origin→folder ▸ origin→host
+  const route = resolveFolderAwareRoute(new URL(tab.url).origin, state);
+  if (!route.ok) return route;
   const { host, targetDir } = route;
   if (!host.token) {
     return { ok: false, error: `No token set for host "${host.name}" — enter it in the popup` };
   }
 
-  // 4. Relay fetch to host (SW has host_permissions — INVARIANT B)
-  //    Folder-mapped origins pass ?targetDir= so the host reads from that folder.
-  let resp: Response;
+  const relPath = typeof path === 'string' ? path : path(tab.url);
   try {
-    resp = await relayFetchWithRepair(
+    const resp = await relayFetchWithRepair(
       host,
-      withTargetDir(
-        `/annotations?url=${encodeURIComponent(tab.url)}${scope === 'all' ? '&scope=all' : ''}${includeDone ? '&done=1' : ''}`,
-        targetDir
-      ),
-      { method: 'GET' },
-      host.token,
+      { path: withTargetDir(relPath, targetDir), init, targetDir },
+      relayDeps,
     );
+    if (!resp.ok) return { ok: false, error: await describeErrorResponse(resp, host.name) };
+    return { ok: true, resp };
   } catch (e: unknown) {
-    return { ok: false, error: `Host unreachable: ${String(e)}` };
+    return { ok: false, error: errorMessage(e) };
   }
+}
 
-  if (resp.ok) {
-    let body: { pins: PinDescriptor[] };
-    try {
-      body = (await resp.json()) as { pins: PinDescriptor[] };
-    } catch {
-      return { ok: false, error: 'Host returned non-JSON on 200' };
-    }
-    return { ok: true, pins: Array.isArray(body.pins) ? body.pins : [] };
+async function handleListAnnotations(
+  tabId: number,
+  scope?: 'all',
+  includeDone?: boolean
+): Promise<{ ok: true; pins: PinDescriptor[] } | { ok: false; error: string }> {
+  const relayed = await relayForTab(
+    tabId,
+    (tabUrl) =>
+      `/annotations?url=${encodeURIComponent(tabUrl)}${scope === 'all' ? '&scope=all' : ''}${includeDone ? '&done=1' : ''}`,
+    { method: 'GET' },
+  );
+  if (!relayed.ok) {
+    // A fresh, unmapped origin simply has no pins yet — not an error worth a
+    // toast on every new site. Pins load once the origin is mapped.
+    if (relayed.reason === 'unmapped') return { ok: true, pins: [] };
+    return relayed;
   }
-
-  let errBody: { error?: string } = {};
   try {
-    errBody = (await resp.json()) as { error?: string };
-  } catch { /* not JSON */ }
-  return { ok: false, error: errBody.error ?? `HTTP ${resp.status}` };
+    const body = (await relayed.resp.json()) as { pins: PinDescriptor[] };
+    return { ok: true, pins: Array.isArray(body.pins) ? body.pins : [] };
+  } catch {
+    return { ok: false, error: 'Host returned non-JSON on 200' };
+  }
 }
 
 async function handleEditAnnotation(
@@ -778,174 +656,46 @@ async function handleEditAnnotation(
   serial: string,
   comment: string
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  // 1. Re-read storage (Pitfall 1)
-  const state = await loadStorageState();
-
-  // 2. Derive URL from tab (anti-spoof — T-06-01)
-  const tab = await chrome.tabs.get(tabId);
-  if (!tab.url) {
-    return { ok: false, error: 'Cannot determine tab URL' };
-  }
-  const origin = new URL(tab.url).origin;
-
-  // 3. Resolve route (D-04: origin→folder ▸ origin→host)
-  const route = resolveFolderAwareRoute(origin, state);
-  if (!route.ok) return route;
-  const { host, targetDir } = route;
-  if (!host.token) {
-    return { ok: false, error: `No token set for host "${host.name}" — enter it in the popup` };
-  }
-
-  // 4. Relay PUT to host (folder-mapped origins pass ?targetDir=)
-  let resp: Response;
-  try {
-    resp = await relayFetchWithRepair(
-      host,
-      withTargetDir(
-        `/annotation/${encodeURIComponent(serial)}`,
-        targetDir
-      ),
-      {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ comment }),
-      },
-      host.token,
-    );
-  } catch (e: unknown) {
-    return { ok: false, error: `Host unreachable: ${String(e)}` };
-  }
-
-  if (resp.ok) {
-    return { ok: true };
-  }
-
-  let errBody: { error?: string } = {};
-  try {
-    errBody = (await resp.json()) as { error?: string };
-  } catch { /* not JSON */ }
-  return { ok: false, error: errBody.error ?? `HTTP ${resp.status}` };
+  const relayed = await relayForTab(tabId, `/annotation/${encodeURIComponent(serial)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ comment }),
+  });
+  return relayed.ok ? { ok: true } : relayed;
 }
 
 async function handleDeleteAnnotation(
   tabId: number,
   serial: string
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  // 1. Re-read storage (Pitfall 1)
-  const state = await loadStorageState();
-
-  // 2. Derive URL from tab (anti-spoof — T-06-01)
-  const tab = await chrome.tabs.get(tabId);
-  if (!tab.url) {
-    return { ok: false, error: 'Cannot determine tab URL' };
-  }
-  const origin = new URL(tab.url).origin;
-
-  // 3. Resolve route (D-04: origin→folder ▸ origin→host)
-  const route = resolveFolderAwareRoute(origin, state);
-  if (!route.ok) return route;
-  const { host, targetDir } = route;
-  if (!host.token) {
-    return { ok: false, error: `No token set for host "${host.name}" — enter it in the popup` };
-  }
-
-  // 4. Relay DELETE to host (folder-mapped origins pass ?targetDir=)
-  let resp: Response;
-  try {
-    resp = await relayFetchWithRepair(
-      host,
-      withTargetDir(
-        `/annotation/${encodeURIComponent(serial)}`,
-        targetDir
-      ),
-      {
-        method: 'DELETE',
-      },
-      host.token,
-    );
-  } catch (e: unknown) {
-    return { ok: false, error: `Host unreachable: ${String(e)}` };
-  }
-
-  if (resp.ok) {
-    return { ok: true };
-  }
-
-  let errBody: { error?: string } = {};
-  try {
-    errBody = (await resp.json()) as { error?: string };
-  } catch { /* not JSON */ }
-  return { ok: false, error: errBody.error ?? `HTTP ${resp.status}` };
+  const relayed = await relayForTab(tabId, `/annotation/${encodeURIComponent(serial)}`, {
+    method: 'DELETE',
+  });
+  return relayed.ok ? { ok: true } : relayed;
 }
 
 /**
- * GET /screenshot relay — fetch a PNG from the host and return it as a base64 data-URL.
- *
- * Security (T-06-02 / INVARIANT B):
- *  - tabId bound to sender.tab.id (IDOR guard in onMessage switch, same as list/edit/delete).
- *  - Host URL derived from chrome.tabs.get(tabId) — never from message body (anti-spoof).
- *  - base64 conversion uses ArrayBuffer → Uint8Array → btoa (Web standard, no native deps).
- *  - Content script NEVER fetches localhost directly — this SW is the sole HTTP client.
+ * GET /screenshot relay — fetch a PNG from the host and return it as a base64
+ * data-URL. The content script never fetches localhost itself (INVARIANT B).
  */
 async function handleGetScreenshot(
   tabId: number,
   serial: string,
   file: string
 ): Promise<{ ok: true; dataUrl: string } | { ok: false; error: string }> {
-  // 1. Re-read storage (Pitfall 1)
-  const state = await loadStorageState();
+  const relayed = await relayForTab(
+    tabId,
+    `/screenshot?serial=${encodeURIComponent(serial)}&file=${encodeURIComponent(file)}`,
+    { method: 'GET' },
+  );
+  if (!relayed.ok) return relayed;
 
-  // 2. Derive URL from tab (anti-spoof — T-06-01)
-  const tab = await chrome.tabs.get(tabId);
-  if (!tab.url) {
-    return { ok: false, error: 'Cannot determine tab URL' };
-  }
-  const origin = new URL(tab.url).origin;
-
-  // 3. Resolve route (D-04: origin→folder ▸ origin→host)
-  const route = resolveFolderAwareRoute(origin, state);
-  if (!route.ok) return route;
-  const { host, targetDir } = route;
-  if (!host.token) {
-    return { ok: false, error: `No token set for host "${host.name}" — enter it in the popup` };
-  }
-
-  // 4. Relay GET to host /screenshot — SW has host_permissions (INVARIANT B)
-  //    Folder-mapped origins pass ?targetDir= so the host serves from that folder.
-  let resp: Response;
-  try {
-    resp = await relayFetchWithRepair(
-      host,
-      withTargetDir(
-        `/screenshot?serial=${encodeURIComponent(serial)}&file=${encodeURIComponent(file)}`,
-        targetDir
-      ),
-      { method: 'GET' },
-      host.token,
-    );
-  } catch (e: unknown) {
-    return { ok: false, error: `Host unreachable: ${String(e)}` };
-  }
-
-  if (!resp.ok) {
-    let errBody: { error?: string } = {};
-    try {
-      errBody = (await resp.json()) as { error?: string };
-    } catch { /* not JSON */ }
-    return { ok: false, error: errBody.error ?? `HTTP ${resp.status}` };
-  }
-
-  // 5. Convert ArrayBuffer → base64 data-URL (Web standard — no native deps, MIT)
-  const buf = await resp.arrayBuffer();
-  const bytes = new Uint8Array(buf);
+  const bytes = new Uint8Array(await relayed.resp.arrayBuffer());
   let binary = '';
   for (let i = 0; i < bytes.length; i++) {
     binary += String.fromCharCode(bytes[i]);
   }
-  const dataUrl = 'data:image/png;base64,' + btoa(binary);
-  return { ok: true, dataUrl };
+  return { ok: true, dataUrl: 'data:image/png;base64,' + btoa(binary) };
 }
 
 // ---------------------------------------------------------------------------
@@ -1041,14 +791,20 @@ const NATIVE_HOST_NAME = 'com.stikfix.host';
  * project instead of its default-configured root. Omitting `root` preserves the
  * original default-config behavior (backward compatible).
  *
+ * `liveHost` is the running host the token is for, when known. The token is then
+ * stored under THAT host's name and port: the native reply names the project by
+ * its folder basename and reads the port from disk, and either can be wrong for
+ * a host started with --name or a `.stikfix-port` left by an earlier run.
+ *
  * On a valid TOKEN reply it persists token+registry exactly as handleAddHost
  * does AND records the project into sfxRecent, then resolves with the host
  * name/port. All native/parse failures resolve to { ok:false, error } — never
  * throws.
  */
 function fetchTokenViaNative(
-  root?: string
-): Promise<{ ok: true; name: string; port: number } | { ok: false; error: string }> {
+  root?: string,
+  liveHost?: HostEntry
+): Promise<{ ok: true; name: string; port: number; token: string } | { ok: false; error: string }> {
   const request: { type: 'GET_TOKEN'; root?: string } = { type: 'GET_TOKEN' };
   // Only attach root when provided — omit for the default-config project so the
   // existing (no-root) pairing path is byte-for-byte unchanged.
@@ -1078,9 +834,10 @@ function fetchTokenViaNative(
           return;
         }
 
-        const { token, name } = r;
-        const port = typeof r.port === 'number' ? r.port : 0;
-        const notesDir = typeof r.notesDir === 'string' ? r.notesDir : '';
+        const { token } = r;
+        const name = liveHost?.name ?? r.name;
+        const port = liveHost?.port ?? (typeof r.port === 'number' ? r.port : 0);
+        const notesDir = liveHost?.notesDir ?? (typeof r.notesDir === 'string' ? r.notesDir : '');
 
         // Re-read storage at handler top (Pitfall 1 — MV3 SW globals zeroed after idle)
         const [registry, tokens] = await Promise.all([
@@ -1090,12 +847,15 @@ function fetchTokenViaNative(
 
         // Persist — same shape as handleAddHost (ONB-02 / PATTERNS sfxTokens pattern)
         tokens[name] = token;
+        const knownRoot = liveHost?.root ?? root;
         registry[name] = {
           name,
           port,
           notesDir,
-          origins: [],
+          // Keep advertised origins: wiping them unroutes the project until the next discovery.
+          origins: liveHost?.origins ?? registry[name]?.origins ?? [],
           token,
+          ...(knownRoot ? { root: knownRoot } : {}),
         };
 
         await Promise.all([
@@ -1112,7 +872,7 @@ function fetchTokenViaNative(
           port: port > 0 ? port : undefined,
         });
 
-        resolve({ ok: true, name, port });
+        resolve({ ok: true, name, port, token });
       }
     );
   });
@@ -1138,10 +898,11 @@ async function handlePairNative(): Promise<{ ok: true; name: string } | { ok: fa
  * Chrome start without any popup interaction.
  *
  * For each such host we call the native host with `GET_TOKEN { root }` where
- * root = dirname(host.notesDir). Best-effort and non-throwing: each native call
- * is isolated via Promise.allSettled so one failing host never aborts the rest,
- * and errors are logged to console.debug (never surfaced — this is a silent
- * background path).
+ * root = the host's project root. Best-effort and non-throwing: one failing host
+ * never aborts the rest, and errors are logged to console.debug (never surfaced —
+ * this is a silent background path). Hosts are paired one at a time because each
+ * call read-modify-writes the same storage keys; in parallel, all but the last
+ * token would be lost.
  */
 async function autoConnectDiscovered(): Promise<void> {
   try {
@@ -1151,19 +912,17 @@ async function autoConnectDiscovered(): Promise<void> {
     // Only hosts still missing a token AND with a derivable root are candidates.
     const candidates = discovered
       .filter((h) => !tokens[h.name])
-      .map((h) => ({ host: h, root: rootFromNotesDir(h.notesDir) }))
+      .map((h) => ({ host: h, root: hostRoot(h) }))
       .filter((c): c is { host: HostEntry; root: string } => typeof c.root === 'string');
 
     if (candidates.length === 0) return;
 
-    await Promise.allSettled(
-      candidates.map(async ({ host, root }) => {
-        const r = await fetchTokenViaNative(root);
-        if (!r.ok) {
-          console.debug(`[stikfix] auto-connect: token fetch failed for "${host.name}":`, r.error);
-        }
-      })
-    );
+    for (const { host, root } of candidates) {
+      const r = await fetchTokenViaNative(root, host);
+      if (!r.ok) {
+        console.debug(`[stikfix] auto-connect: token fetch failed for "${host.name}":`, r.error);
+      }
+    }
   } catch (e: unknown) {
     // Never surface — silent background best-effort (Feature 2). Log for debug.
     console.debug('[stikfix] autoConnectDiscovered failed (non-fatal):', e);
@@ -1187,15 +946,9 @@ async function handleListRecent(): Promise<MsgListRecentResponse> {
 const START_HOST_POLL_MS = 600;
 const START_HOST_TIMEOUT_MS = 9000;
 
-/**
- * Given a discovered host list, find the one belonging to `root` — either its
- * notesDir-dirname === root, or its name === basename(root).
- */
+/** Find the discovered host that serves `root`. */
 function findHostForRoot(hosts: HostEntry[], root: string): HostEntry | undefined {
-  const wantName = basenameOf(root);
-  return hosts.find(
-    (h) => rootFromNotesDir(h.notesDir) === root || h.name === wantName
-  );
+  return hosts.find((h) => samePath(hostRoot(h), root));
 }
 
 /**
@@ -1215,7 +968,7 @@ async function connectFoundHost(
   await sfxRegistry.setValue(reconcileRegistry(persisted, [found], tokens));
 
   // fetchTokenViaNative handles registry/token persistence and recordRecent.
-  const tok = await fetchTokenViaNative(root);
+  const tok = await fetchTokenViaNative(root, found);
   if (!tok.ok) return tok;
   return { ok: true, name: tok.name, port: tok.port };
 }

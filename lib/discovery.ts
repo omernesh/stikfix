@@ -48,6 +48,7 @@ export async function probePort(port: number): Promise<HostEntry> {
       app: string;
       name: string;
       notesDir: string;
+      root?: string;
       origins?: string[];
     };
 
@@ -60,7 +61,8 @@ export async function probePort(port: number): Promise<HostEntry> {
       port,
       origins: data.origins ?? [],
       notesDir: data.notesDir,
-      token: null, // null until the user enters a token in the popup
+      token: null, // null until the host is paired
+      ...(typeof data.root === 'string' ? { root: data.root } : {}),
     };
   } finally {
     clearTimeout(timer);

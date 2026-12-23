@@ -22,8 +22,15 @@ export interface HostEntry {
   port: number;
   origins: string[];
   notesDir: string;
-  /** null until the user enters a token in the popup */
+  /** null until the host is paired */
   token: string | null;
+  /** Absolute project root from /status; absent on entries saved by older versions. */
+  root?: string;
+  /**
+   * Display-only label. Set when a folder-mapped origin is served by another
+   * project's host, so the UI names the folder rather than that host.
+   */
+  displayName?: string;
 }
 
 /**

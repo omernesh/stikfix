@@ -83,8 +83,9 @@ export function resolveRoute(
  *  - The persisted/user-entered token is PRESERVED from `tokens[name]`,
  *    falling back to the existing registry entry's token.
  *  - A newly discovered host name is ADDED to the result.
- *  - A persisted host NOT found in this discovery is kept unchanged
- *    (it may be temporarily offline — do not evict it).
+ *  - A persisted host NOT found in this discovery is kept (it may be
+ *    temporarily offline), but if a discovered host now holds its port, that
+ *    port is reset to 0: sending there would reach the wrong project.
  *
  * @param persisted - The current registry from storage (name → HostEntry).
  * @param discovered - Fresh HostEntry list from discoverHosts().
@@ -97,6 +98,14 @@ export function reconcileRegistry(
   tokens: Record<string, string>
 ): Record<string, HostEntry> {
   const result: Record<string, HostEntry> = { ...persisted };
+  const livePorts = new Set(discovered.map((h) => h.port));
+  const liveNames = new Set(discovered.map((h) => h.name));
+
+  for (const [name, entry] of Object.entries(persisted)) {
+    if (!liveNames.has(name) && livePorts.has(entry.port)) {
+      result[name] = { ...entry, port: 0 };
+    }
+  }
 
   for (const host of discovered) {
     result[host.name] = {

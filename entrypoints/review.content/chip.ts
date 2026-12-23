@@ -403,7 +403,7 @@ function renderRoutedLabel(
   if (staleSelect) staleSelect.remove();
 
   // textContent only — no innerHTML (Pattern 9)
-  label.textContent = `→ ${host.name} · ${host.notesDir}`;
+  label.textContent = `→ ${host.displayName ?? host.name} · ${host.notesDir}`;
   dot.classList.remove('sfx-dot-error');
 
   // D-09: .onclick = assignment (idempotent — prevents stacking on re-renders)
