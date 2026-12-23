@@ -18,16 +18,16 @@
 
 import { SFX_MSG, SFX_LIST_RECENT, SFX_START_HOST, isLaunchable } from '../../lib/types.js';
 import type { HostEntry, MsgPairNative, MsgListRecent, MsgStartHost, RecentProject, MsgListRecentResponse } from '../../lib/types.js';
-import { sfxRegistry, sfxTokens, sfxPrefs, loadGitSync } from '../../lib/storage.js';
+import { sfxPrefs, loadGitSync } from '../../lib/storage.js';
 import { gitSyncEnabled, withGitSync } from '../../lib/git-sync-prefs.js';
 import { hostRoot } from '../../lib/host-match.js';
+import { connectHelp, startFailedHelp, type ConnectHelp, type ConnectState } from '../../lib/connect-help.js';
 
 // ---------------------------------------------------------------------------
 // DOM references
 // ---------------------------------------------------------------------------
 
 const root = document.querySelector<HTMLDivElement>('#sfx-popup-root')!;
-const emptyStateEl = document.getElementById('sfx-empty-state') as HTMLElement;
 const refreshBtn = document.getElementById('sfx-refresh-btn') as HTMLButtonElement;
 const reviewBtn = document.getElementById('sfx-review-btn') as HTMLButtonElement;
 const toggleErrorEl = document.getElementById('sfx-toggle-error') as HTMLElement;
@@ -69,123 +69,49 @@ function el<K extends keyof HTMLElementTagNameMap>(
 }
 
 // ---------------------------------------------------------------------------
-// Pairing banner — state machine (09-UI-SPEC states 1-5)
+// Connection banner — what is wrong when nothing is connected, and one button to fix it
 // ---------------------------------------------------------------------------
 
-/**
- * State 1: show banner, set status text, reveal Pair button.
- * Triggered on popup open when sfxRegistry is empty (fresh install).
- */
-function showPairingState1(): void {
-  pairingBanner.hidden = false;
+/** What the last refresh found; null when the service worker did not answer. */
+let connect: ConnectState | null = null;
+/** What the banner's button does. */
+let bannerAction: () => Promise<void> = doStart;
 
-  pairingStatus.className = '';
-  pairingStatus.textContent = 'Host found — click to pair';
-
+function showHelp(help: ConnectHelp, failed: boolean, action: () => Promise<void>): void {
+  bannerAction = action;
+  pairingStatus.className = failed ? 'sfx-pairing-status--failed' : '';
+  pairingStatus.replaceChildren(help.message, ...(help.command ? [el('code', { textContent: help.command })] : []));
   pairBtn.hidden = false;
   pairBtn.disabled = false;
   pairBtn.className = '';
-  pairBtn.textContent = 'Pair with host';
-
-  pairingDetails.hidden = true;
+  pairBtn.textContent = help.button;
+  pairingErrorDetail.textContent = help.detail ?? '';
+  pairingDetails.hidden = !help.detail;
+  pairingDetails.open = false;
+  pairingBanner.hidden = false;
 }
 
-/**
- * State 2: pairing in progress — disable button, show spinner class.
- */
-function showPairingState2(): void {
-  pairingBanner.hidden = false;
+/** Shows or hides the banner for the last refresh. */
+function renderHelp(knownProjects: number): void {
+  if (!connect) {
+    showHelp({ message: 'The extension did not answer.', button: 'Try again' }, true, doRefresh);
+    return;
+  }
+  const help = connectHelp(connect, knownProjects);
+  if (help) showHelp(help, !!connect.failed, connect.failed ? doRefresh : doStart);
+  else pairingBanner.hidden = true;
+}
 
+/** Starts the default project's host and pairs with it. */
+async function doStart(): Promise<void> {
   pairingStatus.className = '';
-  pairingStatus.textContent = 'Pairing…';
-
-  pairBtn.hidden = false;
+  pairingStatus.textContent = 'Starting the host…';
+  pairingDetails.hidden = true;
   pairBtn.disabled = true;
   pairBtn.classList.add('sfx-pairing');
-  pairBtn.textContent = 'Pairing…';
-}
+  pairBtn.textContent = 'Starting…';
 
-/**
- * State 3: paired — show success message, hide button, schedule hide.
- * After 1200ms auto-transitions to state 5 (banner hidden).
- */
-function showPairingState3(name: string): void {
-  pairingBanner.hidden = false;
-
-  pairingStatus.className = 'sfx-pairing-status--paired';
-  // Phase 8 UAT finding: MUST NOT use checkmark alone — use word + glyph (09-UI-SPEC Color note)
-  pairingStatus.textContent = '● Paired with ' + name;
-
-  pairBtn.hidden = true;
-  pairBtn.disabled = false;
-  pairBtn.className = '';
-
-  pairingDetails.hidden = true;
-
-  // Auto-dismiss after 1200ms (UI-SPEC state 3 duration), then focus Review Mode btn
-  setTimeout(() => {
-    pairingBanner.hidden = true;
-    reviewBtn.focus();
-  }, 1200);
-}
-
-/**
- * State 4: pairing failed — show error, re-enable Retry button, show details.
- */
-function showPairingState4(error: string): void {
-  pairingBanner.hidden = false;
-
-  pairingStatus.className = 'sfx-pairing-status--failed';
-  // Build the error message as DOM nodes (no innerHTML with user-controlled strings)
-  while (pairingStatus.firstChild) {
-    pairingStatus.removeChild(pairingStatus.firstChild);
-  }
-  const line1 = document.createTextNode('Auto-pair failed. Run:');
-  const br1 = document.createElement('br');
-  const code = document.createElement('code');
-  code.textContent = 'npx stikfix init';
-  const br2 = document.createElement('br');
-  const line3 = document.createTextNode('Then click Refresh.');
-  pairingStatus.appendChild(line1);
-  pairingStatus.appendChild(br1);
-  pairingStatus.appendChild(code);
-  pairingStatus.appendChild(br2);
-  pairingStatus.appendChild(line3);
-
-  pairBtn.hidden = false;
-  pairBtn.disabled = false;
-  pairBtn.className = '';
-  pairBtn.textContent = 'Retry';
-
-  // Show error detail in collapsible <details> if non-empty
-  if (error) {
-    pairingErrorDetail.textContent = error;
-    pairingDetails.hidden = false;
-    pairingDetails.open = false;
-  } else {
-    pairingDetails.hidden = true;
-  }
-
-  // Focus the retry button (UI-SPEC focus management)
-  pairBtn.focus();
-}
-
-/**
- * State 5: already paired (returning user) — banner stays hidden.
- * The existing host list with green dot communicates paired status.
- */
-function showPairingState5(): void {
-  pairingBanner.hidden = true;
-}
-
-/**
- * doPair — invoked by Pair button click and Retry button click.
- * Sends PAIR_NATIVE to SW, handles response and updates state.
- */
-async function doPair(registry: Record<string, HostEntry>, tokens: Record<string, string>): Promise<void> {
-  showPairingState2();
-
-  let resp: { ok: boolean; name?: string; error?: string } | null = null;
+  let resp: { ok: boolean; name?: string; error?: string } | undefined;
   try {
     const msg: MsgPairNative = { type: SFX_MSG.PAIR_NATIVE };
     resp = await chrome.runtime.sendMessage(msg);
@@ -193,18 +119,31 @@ async function doPair(registry: Record<string, HostEntry>, tokens: Record<string
     resp = { ok: false, error: String(err) };
   }
 
-  if (resp && resp.ok && typeof resp.name === 'string') {
-    showPairingState3(resp.name);
-    // Re-render the recent list (banner still visible for 1200ms — the paired
-    // project appears there with a green dot).
-    await renderRecent();
-  } else {
-    showPairingState4(resp?.error ?? 'Unknown error');
+  if (!resp?.ok) {
+    showHelp(startFailedHelp(resp?.error ?? 'The extension did not answer.'), true, doStart);
+    pairBtn.focus();
+    return;
   }
+  await refreshConnections();
+  await renderRecent();
+  void renderRoutingLine();
+  // Not colour alone: a dot and words.
+  pairingStatus.className = 'sfx-pairing-status--paired';
+  pairingStatus.textContent = '● Connected to ' + resp.name;
+  pairBtn.hidden = true;
+  pairingBanner.hidden = false;
+  setTimeout(() => {
+    pairingBanner.hidden = true;
+    reviewBtn.focus();
+  }, 1200);
+}
 
-  // Suppress unused-param lint — registry and tokens provided by caller for future use
-  void registry;
-  void tokens;
+/** Finds running hosts and pairs with them (in the service worker). */
+async function refreshConnections(): Promise<void> {
+  const resp = (await chrome.runtime
+    .sendMessage({ type: SFX_MSG.REFRESH_HOSTS })
+    .catch(() => undefined)) as { ok: boolean; connect?: ConnectState } | undefined;
+  connect = resp?.connect ?? null;
 }
 
 // ---------------------------------------------------------------------------
@@ -214,11 +153,9 @@ async function doPair(registry: Record<string, HostEntry>, tokens: Record<string
 /**
  * Fetch recent projects from the SW and render the section.
  * If there are no recent projects, the section stays hidden.
- * Returns the list of liveNames so callers can refresh if needed.
  */
 async function renderRecent(): Promise<void> {
   let recent: RecentProject[] = [];
-  let liveNames: string[] = [];
 
   try {
     const msg: MsgListRecent = { type: SFX_LIST_RECENT };
@@ -226,7 +163,6 @@ async function renderRecent(): Promise<void> {
 
     if (resp?.ok) {
       recent = resp.recent;
-      liveNames = resp.liveNames;
     } else if (resp) {
       // SW returned an error response — log and leave section hidden
       console.error('[stikfix] renderRecent: SW error:', resp.error);
@@ -237,18 +173,17 @@ async function renderRecent(): Promise<void> {
     console.debug('[stikfix] renderRecent: SW not ready:', err);
   }
 
+  renderHelp(recent.length);
   if (recent.length === 0) {
     recentSectionEl.hidden = true;
-    emptyStateEl.hidden = false;
     return;
   }
-  emptyStateEl.hidden = true;
 
   // Clear and rebuild the list
   recentListEl.replaceChildren();
 
   for (const project of recent) {
-    const isLive = liveNames.includes(project.name);
+    const isLive = connect?.connected.includes(project.name) ?? false;
     const launchable = isLaunchable(project);
     const displayPath = project.notesDir || project.root || '';
 
@@ -345,6 +280,7 @@ async function doQuickConnect(
   if (resp && resp.ok) {
     // Re-render the recent list so the newly-connected host shows live status
     try {
+      await refreshConnections();
       await renderRecent();
     } catch (err) {
       console.error('[stikfix] doQuickConnect re-render failed for', project.root, 'resp:', resp, err);
@@ -425,15 +361,7 @@ async function doRefresh(): Promise<void> {
   refreshBtn.disabled = true;
   refreshBtn.textContent = 'Refreshing…';
 
-  try {
-    // REFRESH_HOSTS now also silently auto-connects newly discovered hosts
-    // (fetches their token via native messaging), so a host started after
-    // Chrome was already running connects on this click — no token entry.
-    await chrome.runtime.sendMessage({ type: SFX_MSG.REFRESH_HOSTS });
-  } catch {
-    // SW may be starting; re-render from storage regardless
-  }
-
+  await refreshConnections();
   await renderRecent();
   await renderRoutingLine();
 
@@ -798,20 +726,10 @@ reviewBtn.addEventListener('click', async () => {
 });
 
 // ---------------------------------------------------------------------------
-// Pair button click handler — wired once; doPair is invoked on each click
-// (covers both initial "Pair with host" and "Retry" states)
+// Banner button
 // ---------------------------------------------------------------------------
 
-pairBtn.addEventListener('click', () => {
-  // Read registry+tokens at click time (Pitfall 1 — re-read, not cached)
-  void (async () => {
-    const [registry, tokens] = await Promise.all([
-      sfxRegistry.getValue(),
-      sfxTokens.getValue(),
-    ]);
-    await doPair(registry, tokens);
-  })();
-});
+pairBtn.addEventListener('click', () => void bannerAction());
 
 // ---------------------------------------------------------------------------
 // Initialization — runs on popup open
@@ -839,30 +757,13 @@ async function init(): Promise<void> {
   // tokens (REFRESH_HOSTS → autoConnectDiscovered in the SW). This is what makes
   // "start the host, open the popup, it's connected" work without any token
   // entry. Best-effort — never blocks the render below.
-  try {
-    await chrome.runtime.sendMessage({ type: SFX_MSG.REFRESH_HOSTS });
-  } catch {
-    // SW may be starting — render from whatever storage already holds.
-  }
-
-  const registry = await sfxRegistry.getValue();
-
+  await refreshConnections();
   await renderRecent();
   await loadReviewState();
   await loadHintsPref();
   await renderRoutingLine();
   await renderVersion();
-
-  // Pairing banner state machine (09-UI-SPEC Interaction Contract):
-  //   - Empty registry (fresh install / cleared state) → state 1 (show banner, focus btn)
-  //   - Non-empty registry (returning user) → state 5 (banner stays hidden)
-  // Auto-fire on popup open is intentionally NOT done — button-driven per UI-SPEC rationale.
-  if (Object.keys(registry).length === 0) {
-    showPairingState1();
-    pairBtn.focus(); // focus the primary action for fresh-install UX
-  } else {
-    showPairingState5();
-  }
+  if (!pairingBanner.hidden) pairBtn.focus();
 }
 
 init().catch(err => {

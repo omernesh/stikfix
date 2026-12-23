@@ -50,6 +50,7 @@ import { hostRoot, pickHostForFolder, samePath } from '../lib/host-match.js';
 import { describeErrorResponse, relayFetchWithRepair } from '../lib/relay.js';
 import type { RelayDeps } from '../lib/relay.js';
 import { createUpdateMonitor, isNewer } from '../lib/update-monitor.js';
+import type { ConnectState } from '../lib/connect-help.js';
 // Explicit import (matches what WXT auto-import injects) so this module also
 // type-checks and runs under the plain-Node lib test pipeline (tsconfig.lib).
 import { defineBackground } from 'wxt/utils/define-background';
@@ -70,7 +71,7 @@ type AnnotationResponse =
 
 type EnterReviewResponse = SfxResponse<{ route: HostEntry | null }>;
 type ExitReviewResponse = { ok: true } | { ok: false; error: string };
-type RefreshResponse = SfxResponse<{ count: number; hosts: string[] }>;
+type RefreshResponse = SfxResponse<{ count: number; hosts: string[]; connect: ConnectState }>;
 
 // ---------------------------------------------------------------------------
 // refreshHosts — EXT-04/EXT-10: discover + reconcile + persist
@@ -207,11 +208,11 @@ async function handleRefreshHosts(): Promise<RefreshResponse> {
   // popup-open means starting a host AFTER Chrome is already up connects it
   // with no manual token entry — the user just opens the popup. autoConnect
   // calls refreshHosts() internally (discover+reconcile), so the registry is
-  // current afterward. Best-effort and non-throwing.
-  await autoConnectDiscovered();
+  // current afterward.
+  const connect = await autoConnectDiscovered();
   const registry = await sfxRegistry.getValue();
   const hosts = Object.keys(registry);
-  return { ok: true, count: hosts.length, hosts };
+  return { ok: true, count: hosts.length, hosts, connect };
 }
 
 async function handleEnterReview(
@@ -827,13 +828,14 @@ function fetchTokenViaNative(
 }
 
 /**
- * ONB-02: pair with the default-configured project's native host and persist
- * its token. Backward-compatible wrapper over fetchTokenViaNative() with no
- * root (the original GET_TOKEN semantics). Returns { ok, name } as before.
+ * "Start host" in the popup: start the default project's host, or attach to it if it already
+ * runs, and pair. The token alone doesn't tell: its file outlives a stopped host.
  */
 async function handlePairNative(): Promise<{ ok: true; name: string } | { ok: false; error: string }> {
   const r = await fetchTokenViaNative();
-  return r.ok ? { ok: true, name: r.name } : r;
+  if (!r.ok) return r;
+  const host = (await sfxRegistry.getValue())[r.name];
+  return handleStartHost((host && hostRoot(host)) ?? '');
 }
 
 // ---------------------------------------------------------------------------
@@ -846,45 +848,39 @@ async function handlePairNative(): Promise<{ ok: true; name: string } | { ok: fa
  * Chrome start without any popup interaction.
  *
  * For each such host we call the native host with `GET_TOKEN { root }` where
- * root = the host's project root. Best-effort and non-throwing: one failing host
- * never aborts the rest, and errors are logged to console.debug (never surfaced —
- * this is a silent background path). Hosts are paired one at a time because each
+ * root = the host's project root. One failing host never aborts the rest. The
+ * result says what is connected and what failed, for the popup. Hosts are paired one at a time because each
  * call read-modify-writes the same storage keys; in parallel, all but the last
  * token would be lost.
  */
-async function autoConnectDiscovered(): Promise<void> {
-  try {
-    const discovered = await refreshHosts();
-    const tokens = await sfxTokens.getValue();
+async function autoConnectDiscovered(): Promise<ConnectState> {
+  const discovered = await refreshHosts();
+  const tokens = await sfxTokens.getValue();
+  const state: ConnectState = { connected: [] };
 
-    // Only hosts still missing a token AND with a derivable root are candidates.
-    const candidates = discovered
-      .filter((h) => !tokens[h.name])
-      .map((h) => ({ host: h, root: hostRoot(h) }))
-      .filter((c): c is { host: HostEntry; root: string } => typeof c.root === 'string');
-
-    if (candidates.length === 0) return;
-
-    for (const { host, root } of candidates) {
-      const r = await fetchTokenViaNative(root, host);
-      if (!r.ok) {
-        console.debug(`[stikfix] auto-connect: token fetch failed for "${host.name}":`, r.error);
-      }
+  for (const host of discovered) {
+    if (tokens[host.name]) {
+      state.connected.push(host.name);
+      continue;
     }
-  } catch (e: unknown) {
-    // Never surface — silent background best-effort (Feature 2). Log for debug.
-    console.debug('[stikfix] autoConnectDiscovered failed (non-fatal):', e);
+    const root = hostRoot(host);
+    const r = root
+      ? await fetchTokenViaNative(root, host)
+      : { ok: false as const, error: 'Its project folder is unknown.' };
+    if (r.ok) state.connected.push(host.name);
+    else state.failed ??= { name: host.name, error: r.error };
   }
+  return state;
 }
 
 // ---------------------------------------------------------------------------
-// handleListRecent — Feature 3: list recent projects + which are live
+// handleListRecent — Feature 3: list recent projects
 // ---------------------------------------------------------------------------
 
 async function handleListRecent(): Promise<MsgListRecentResponse> {
   // Re-read storage at handler top (Pitfall 1)
   const state = await loadStorageState();
-  return { ok: true, recent: state.recent, liveNames: Object.keys(state.registry) };
+  return { ok: true, recent: state.recent };
 }
 
 // ---------------------------------------------------------------------------
@@ -1444,7 +1440,6 @@ chrome.runtime.onMessage.addListener(
 // Feature 2: autoConnectDiscovered runs refreshHosts() (discovery + reconcile,
 // EXT-10) and THEN silently fetches tokens for any discovered-but-unpaired host
 // so projects are fully connected on Chrome start with no popup interaction.
-// It swallows/logs its own errors (silent background best-effort).
 chrome.runtime.onStartup.addListener(() => {
   autoConnectDiscovered().catch(console.error);
   updateMonitor.check().catch(console.error);

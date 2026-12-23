@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Windows installer also puts the extension in `Stikfix\extension`, for PCs where the browser refuses the automatic install.
 
 ### Fixed
+- **The popup says what is actually wrong when it can't connect.** It said "Host found" when none was running, and "No projects yet" when one was running but could not be paired. Now it names the problem and shows the next step, with a button that starts the host.
+- Stopped projects no longer have a green "connected" dot in the popup.
 - **Uninstalling on Windows** now stops the running host. Before, the host kept running and its program file stayed behind.
 - **Installed copies never received updates.** The extension did not name its update address, so browsers stayed on the version they first installed.
 - **Notes no longer fail with a bare "unauthorized" ([#2](https://github.com/omernesh/stikfix/issues/2)).** When a project's host stopped and another project's host took over its port, the extension kept sending the first project's token to the second host, and its automatic re-pairing refreshed the default project's token instead of the one that was needed. The extension now finds the right running host, pairs with that one, and delivers the note. If the project's host is not running, the message says so and tells you what to do. A note is never delivered to a different project's folder, even if both folders have the same name; the second one is listed as, for example, `app (b)`.
