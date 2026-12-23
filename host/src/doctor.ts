@@ -26,6 +26,7 @@ import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
 
+import { committedFilesAdvice, committedPrivateFiles } from './private-files.js';
 import { nativeManifestPath } from './bootstrap/register.js';
 import { STABLE_EXTENSION_ID } from './extension-id.js';
 
@@ -274,11 +275,13 @@ async function checkHostRunning(root: string): Promise<{ status: CheckStatus; de
   }
 }
 
-function checkTokenPortFiles(root: string): { status: CheckStatus; detail: string } {
+async function checkTokenPortFiles(root: string): Promise<{ status: CheckStatus; detail: string }> {
   const portPath = join(root, '.stikfix-port');
   const tokenPath = join(root, '.stikfix-token');
   const portExists = existsSync(portPath);
   const tokenExists = existsSync(tokenPath);
+  const committed = await committedPrivateFiles(root);
+  if (committed.length > 0) return { status: 'warn', detail: committedFilesAdvice(committed) };
   if (portExists && tokenExists) {
     return { status: 'pass', detail: `${portPath} and ${tokenPath} both present` };
   }

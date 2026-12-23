@@ -683,7 +683,12 @@ interface MsgGetGitStatus {
 }
 
 type GitStatusResponse =
-  | { ok: true; gitRepo?: boolean; gitSyncStatus?: { ok: boolean; error?: string; at: number } | null }
+  | {
+      ok: true;
+      gitRepo?: boolean;
+      gitSyncStatus?: { ok: boolean; error?: string; at: number } | null;
+      privateFilesWarning?: string;
+    }
   | { ok: false; error: string };
 
 /**
@@ -694,11 +699,12 @@ type GitStatusResponse =
 async function handleGetGitStatus(tabId: number): Promise<GitStatusResponse> {
   const relayed = await relayForTab(tabId, '/git-status', { method: 'GET' });
   if (!relayed.ok) return relayed;
-  const { gitRepo, gitSyncStatus } = (await relayed.resp.json()) as {
+  const { gitRepo, gitSyncStatus, privateFilesWarning } = (await relayed.resp.json()) as {
     gitRepo?: boolean;
     gitSyncStatus?: { ok: boolean; error?: string; at: number } | null;
+    privateFilesWarning?: string | null;
   };
-  return { ok: true, gitRepo, gitSyncStatus };
+  return { ok: true, gitRepo, gitSyncStatus, privateFilesWarning: privateFilesWarning ?? undefined };
 }
 
 // ---------------------------------------------------------------------------

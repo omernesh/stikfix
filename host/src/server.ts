@@ -12,6 +12,7 @@ import * as http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join, basename, dirname, relative } from 'node:path';
 import { VERSION, ensureNotesDir } from './config.js';
+import { privateFilesWarning } from './private-files.js';
 import { checkToken, readBody, isInsideDir } from './security.js';
 import { withSerialLock, getNextSerial } from './serial.js';
 import { writeNote } from './write-note.js';
@@ -160,6 +161,8 @@ async function handleStatus(res: http.ServerResponse, cfg: Config): Promise<void
     // result of the most recent git-sync attempt (null if none yet).
     gitRepo: await isGitRepo(cfg.root),
     gitSyncStatus: getLastGitSyncStatus(cfg.root),
+    // Set while the token/port files are committed to the project's repo.
+    privateFilesWarning: await privateFilesWarning(cfg.root),
     // Host auto-update surface (public, non-secret): whether a newer release is
     // available and where to get it. Consumed by the tray for 1-click apply.
     update: getUpdateState(),
@@ -256,7 +259,13 @@ async function handleListAnnotations(
  */
 async function handleGitStatus(req: http.IncomingMessage, res: http.ServerResponse, cfg: Config): Promise<void> {
   const root = projectOf(cfg, resolveNotesDir(cfg, queryOf(req).get('targetDir') ?? undefined, false));
-  sendJson(res, 200, { ok: true, gitRepo: await isGitRepo(root), gitSyncStatus: getLastGitSyncStatus(root) });
+  sendJson(res, 200, {
+    ok: true,
+    gitRepo: await isGitRepo(root),
+    gitSyncStatus: getLastGitSyncStatus(root),
+    // The token and port files are this host's, in its own project.
+    privateFilesWarning: await privateFilesWarning(cfg.root),
+  });
 }
 
 /** PUT /annotation/<serial> — replace the comment in place and re-mark the note unread. */

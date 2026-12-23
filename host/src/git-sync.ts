@@ -67,7 +67,7 @@ const GIT_BUSY = 'git is still busy, maybe with a commit hook or a signing promp
  * Run git unattended: never wait for a password on a terminal nobody sees, and
  * keep messages in English so they can be recognized.
  */
-const execFileAsync: ExecFileFn = (file, args, { cwd, env, timeout }) =>
+export const runGit: ExecFileFn = (file, args, { cwd, env, timeout }) =>
   execFileP(file, [...args], {
     cwd,
     encoding: 'utf8',
@@ -111,7 +111,7 @@ let gitQueue: Promise<void> = Promise.resolve();
  */
 export async function isGitRepo(
   root: string,
-  execFileFn: ExecFileFn = execFileAsync,
+  execFileFn: ExecFileFn = runGit,
 ): Promise<boolean> {
   if (knownRepos.has(root)) return true;
 
@@ -355,7 +355,7 @@ export function gitSyncNote(args: {
   busyAfterMs?: number;
 }): Promise<void> {
   const { root, notesDir, serial } = args;
-  const run = args.execFileFn ?? execFileAsync;
+  const run = args.execFileFn ?? runGit;
 
   // A hook or signing prompt may never return, and then every later note waits too.
   // Killing git would leave its lock behind, so say what is going on instead.

@@ -855,7 +855,7 @@ describe('D-04: optional targetDir on annotation endpoints (09-05)', () => {
       // --git-sync on the host covers the host's own project, not a chosen folder.
       fixture.cfg.gitSync = true;
       await send({});
-      assert.deepEqual(await status(repoB), { ok: true, gitRepo: true, gitSyncStatus: null });
+      assert.deepEqual(await status(repoB), { ok: true, gitRepo: true, gitSyncStatus: null, privateFilesWarning: null });
       assert.equal(git(repoB, 'log', '--format=%s'), 'wip');
       fixture.cfg.gitSync = false;
 
