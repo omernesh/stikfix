@@ -111,7 +111,7 @@ Double-click the **Stikfix Host** launcher on your Desktop. Double-clicking agai
 2. Turn on **Developer mode**, and leave it on.
 3. Click **Load unpacked** and pick the **`stikfix-extension`** folder in your home folder. If you build from source, pick `.output/chrome-mv3/` in this repo instead (see [Development](#development)).
 
-With the host running, the extension pairs with it by itself. If it didn't, open the stikfix popup and click **Pair with host**. You never see or paste a token.
+With the host running, the extension pairs with it by itself. If it didn't, the stikfix popup says why and what to do. You never see or paste a token.
 
 #### 4. Drop a note
 

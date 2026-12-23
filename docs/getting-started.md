@@ -51,7 +51,7 @@ One command registers the native-messaging host for Chrome and Edge, writes conf
 1. Open `chrome://extensions` (or `edge://extensions`) and turn on **Developer mode**. Leave it on.
 2. Click **Load unpacked** and pick the `stikfix-extension` folder in your home folder. From source, pick `.output/chrome-mv3/` in this repo instead.
 
-The extension pairs with the running host by itself. If it didn't, open the popup and click **Pair with host**.
+The extension pairs with the running host by itself. If it didn't, the popup says why and what to do.
 
 ![The popup](media/06-popup.png)
 

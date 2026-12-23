@@ -15,20 +15,14 @@
         <button id="sfx-refresh-btn" type="button">Refresh</button>
       </header>
 
-      <!-- Pairing banner (hidden by default; shown by main.ts in states 1-4) -->
+      <!-- Pairing banner (hidden by default; shown by main.ts when nothing could be connected) -->
       <section id="sfx-pairing-banner" hidden aria-label="Pairing status">
         <div id="sfx-pairing-status" role="status" aria-live="polite" aria-atomic="true"></div>
-        <button id="sfx-pair-btn" type="button" hidden aria-label="Pair with host"></button>
+        <button id="sfx-pair-btn" type="button" hidden></button>
         <details id="sfx-pairing-details" hidden>
           <summary>Details</summary>
           <p id="sfx-pairing-error-detail"></p>
         </details>
-      </section>
-
-      <!-- Empty state (shown when there are no recent projects to connect) -->
-      <section id="sfx-empty-state" hidden>
-        <p id="sfx-empty-msg">No projects yet.</p>
-        <p id="sfx-empty-hint">Start a host with:<br><code>npx stikfix init</code><br>then click Refresh.</p>
       </section>
 
       <!-- Recent projects (hidden until populated by main.ts) -->
