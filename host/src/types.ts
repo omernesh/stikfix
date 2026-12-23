@@ -70,6 +70,12 @@ export interface AnnotationPayload {
    * --git-sync setting has the same effect, for its own project only.
    */
   gitSync?: boolean;
+  /**
+   * The project folder the switch is on for. The host syncs only if the note
+   * belongs to it: extensions up to 1.7.1 switch sync on per host and send no
+   * folder, which would cover folders the user never enabled. Never persisted.
+   */
+  gitSyncFolder?: string;
 }
 
 export interface Config {
