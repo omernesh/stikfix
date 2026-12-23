@@ -61,7 +61,7 @@ The host is a small Node.js process that runs entirely on your machine, register
 
 PRIVACY & SECURITY
 
-No data leaves your machine. Note content and screenshots are sent only to your own localhost host (127.0.0.1) over a token-authenticated local connection and written to your project folder on disk. No analytics, no telemetry, no remote servers.
+Note content and screenshots are sent only to your own localhost host (127.0.0.1) over a token-authenticated local connection and written to your project folder on disk. No analytics, no telemetry, no server of ours. stikfix checks GitHub for updates; notes go to your own git remote only if you turn on "Sync notes to git".
 
 OPEN SOURCE
 

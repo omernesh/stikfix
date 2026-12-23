@@ -1,13 +1,23 @@
 // Build the Stikfix Windows installer end-to-end.
 // 1) build extension + host, 2) SEA host binary, 3) crx + update.xml,
 // 4) assert artifacts, 5) compile installer with ISCC, 6) assert + report.
+//
+// --skip-build uses the extension and host that are already built, and doesn't need the
+// extension key. .github/workflows/windows-build.yml does that.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, '..');
+
+const { values: options } = parseArgs({
+  options: {
+    'skip-build': { type: 'boolean', default: false },
+  },
+});
 
 function log(msg) {
   console.log(`[build-installer] ${msg}`);
@@ -33,15 +43,19 @@ function runNpm(script) {
 }
 
 // 2) Build steps in order, fail fast.
-for (const script of ['build', 'build:sea', 'pack:crx', 'gen:update-xml']) {
-  runNpm(script);
+if (!options['skip-build']) {
+  for (const script of ['build', 'build:sea', 'pack:crx', 'gen:update-xml']) {
+    runNpm(script);
+  }
 }
 
 // 3) Assert required artifacts exist and are non-empty.
 const artifacts = [
   join(repoRoot, 'dist', 'sea', 'stikfix-host.exe'),
-  join(repoRoot, 'dist', 'crx', 'stikfix.crx'),
-  join(repoRoot, 'dist', 'crx', 'update.xml'),
+  join(repoRoot, '.output', 'chrome-mv3', 'manifest.json'),
+  ...(options['skip-build']
+    ? []
+    : [join(repoRoot, 'dist', 'crx', 'stikfix.crx'), join(repoRoot, 'dist', 'crx', 'update.xml')]),
 ];
 for (const a of artifacts) {
   if (!existsSync(a)) fail(`missing artifact: ${a}`);

@@ -21,8 +21,8 @@ Looked up on 2026-12-23. Check prices and conditions again before choosing.
 
 An EV certificate costs $400 or more a year and, [according to Microsoft](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options), no longer avoids the SmartScreen warning from the first day.
 
-**Suggestion:** apply to SignPath Foundation first. It is free and stikfix is MIT-licensed. The release build would have to move from a PC to CI, and SignPath would be shown as the publisher.
+Not signing is the choice for now. It isn't worth the effort yet.
 
-Whichever is chosen, sign `stikfix-host.exe` before the installer is built, then the installer, and only then create `latest.json`, because that file holds the installer's checksum.
+If that changes: sign `stikfix-host.exe` and the uninstaller before the installer is built, then the installer, and only then create `latest.json`, because that file holds the installer's checksum.
 
 Sources on Smart App Control: [overview](https://learn.microsoft.com/en-us/windows/apps/develop/smart-app-control/overview), [code signing](https://learn.microsoft.com/en-us/windows/apps/develop/smart-app-control/code-signing-for-smart-app-control).

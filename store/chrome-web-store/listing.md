@@ -72,7 +72,7 @@ The host is open source and published on npm as `stikfix`. Repo: https://github.
 
 ─── PRIVACY & SECURITY ───
 
-No data leaves your machine. Note content and screenshots are sent only to your own localhost host (127.0.0.1) over a token-authenticated local connection and written to your project folder on disk. No analytics, no telemetry, no remote servers. See the full privacy policy at: https://github.com/omernesh/stikfix/blob/main/store/privacy-policy.md
+Note content and screenshots are sent only to your own localhost host (127.0.0.1) over a token-authenticated local connection and written to your project folder on disk. No analytics, no telemetry, no server of ours. stikfix checks GitHub for updates; notes go to your own git remote only if you turn on "Sync notes to git". See the full privacy policy at: https://github.com/omernesh/stikfix/blob/main/store/privacy-policy.md
 
 ─── OPEN SOURCE ───
 

@@ -9,10 +9,11 @@
 //       tray shells out to powershell.exe, it does not load a native addon).
 //   2. Write dist/sea/sea-config.json and run `node --experimental-sea-config`
 //      to produce dist/sea/sea-prep.blob.
-//   3. Copy the running node.exe → dist/sea/stikfix-host.exe.
+//   3. Copy the running node.exe → dist/sea/stikfix-host.exe; on Windows, with our
+//      product name and version instead of Node's.
 //   4. postject-inject the blob into the exe with the standard SEA sentinel fuse.
 //
-// Node builtins + esbuild + postject only.
+// Node builtins + esbuild + postject + resedit only.
 
 import { readFileSync, writeFileSync, copyFileSync, mkdirSync, statSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -20,6 +21,7 @@ import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
 import { inject } from 'postject';
+import { stampExe } from './stamp-exe.mjs';
 
 const SENTINEL_FUSE = 'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2';
 
@@ -92,7 +94,11 @@ execFileSync(process.execPath, ['--experimental-sea-config', seaConfigPath], {
 
 console.log(`[build:sea] copying ${process.execPath} → ${exePath}`);
 rmSync(exePath, { force: true });
-copyFileSync(process.execPath, exePath);
+if (process.platform === 'win32') {
+  writeFileSync(exePath, stampExe(readFileSync(process.execPath), version));
+} else {
+  copyFileSync(process.execPath, exePath);
+}
 
 // ---------------------------------------------------------------------------
 // 4. postject-inject the blob

@@ -18,6 +18,10 @@ AppName=Stikfix
 AppVerName=Stikfix {#AppVersion}
 AppVersion={#AppVersion}
 AppPublisher=Omer Nesher
+VersionInfoVersion={#AppVersion}
+VersionInfoProductName=Stikfix
+VersionInfoProductTextVersion={#AppVersion}
+InfoBeforeFile=before-install.txt
 DefaultDirName={autopf}\Stikfix
 DisableProgramGroupPage=yes
 PrivilegesRequired=admin
@@ -48,8 +52,7 @@ Name: "claudeskill"; Description: "Install the review-notes skill for Claude Cod
 
 [Files]
 Source: "..\dist\sea\stikfix-host.exe"; DestDir: "{app}"; Components: host; Flags: ignoreversion
-Source: "..\dist\crx\stikfix.crx";      DestDir: "{app}"; Components: ext;  Flags: ignoreversion
-; The same extension as a folder, for browsers that refuse the policy install. The
+; The extension as a folder, for browsers that refuse the policy install. The
 ; extension reloads itself when an update replaces these files.
 Source: "..\.output\chrome-mv3\*";    DestDir: "{app}\extension"; Components: ext; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\public\icon\stikfix.ico";   DestDir: "{app}"; Flags: ignoreversion
@@ -61,6 +64,8 @@ Source: "..\skill\SKILL.md";            DestDir: "{%USERPROFILE}\.claude\skills\
 [InstallDelete]
 ; Built file names change between versions.
 Type: filesandordirs; Name: "{app}\extension"
+; Shipped up to 1.7.1, but nothing used it: browsers download the extension.
+Type: files; Name: "{app}\stikfix.crx"
 
 [Icons]
 Name: "{group}\Stikfix Host";         Filename: "{sys}\wscript.exe"; Parameters: "//Nologo ""{%USERPROFILE}\.local\share\stikfix\stikfix-host.vbs"""; IconFilename: "{app}\stikfix.ico"
@@ -89,13 +94,18 @@ begin
   Result := (Base <> '') and FileExists(AddBackslash(Base) + SubPath);
 end;
 
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+{ Best-effort: stop any running host so its exe can be overwritten or deleted. Nonzero
+  result (not running) is fine and ignored. Setup and uninstall are elevated, so they can. }
+procedure StopHost();
 var
   ResultCode: Integer;
 begin
-  { Best-effort: stop any running host so its exe can be overwritten. Nonzero
-    result (not running) is fine and ignored. Elevated installer can taskkill. }
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM stikfix-host.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  StopHost();
   Result := '';
 end;
 
@@ -312,6 +322,7 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then
   begin
+    StopHost();
     RemoveFromAllBrowsers('{#ExtId}');
     RemoveFromAllBrowsers('{#RetiredExtId}');
   end;

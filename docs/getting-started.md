@@ -115,6 +115,6 @@ Under the hood, it works through unread notes **oldest-first**, applies each fix
 
 ## Privacy
 
-Everything runs on `127.0.0.1`. No cloud, no accounts, nothing to sign up for — your code and your notes never leave your machine.
+Everything runs on `127.0.0.1`. No cloud, no accounts, nothing to sign up for. Your notes stay on your machine unless you turn on "Sync notes to git". stikfix also checks GitHub for updates. See the [privacy policy](../store/privacy-policy.md).
 
 Full details: [README.md](../README.md) · [LICENSE](../LICENSE)
