@@ -357,6 +357,134 @@ export interface LauncherResult {
   warnings: string[];
 }
 
+/** Written next to the launcher on every start: when, and whether it worked. */
+const LAUNCH_LOG_FILENAME = 'stikfix-launch.log';
+
+/**
+ * Build the VBScript that starts the host with no console window.
+ *
+ * Run by hand it confirms the result in a dialog. Run at sign-in (`/startup`) it
+ * never shows one: the user cannot act on it there, and the extension already
+ * reports a missing host when a note is sent. The outcome goes to a log instead.
+ *
+ * `On Error Resume Next` matters: without it any failure (host exe missing, port
+ * file empty because the host is just writing it) pops up a raw script error.
+ */
+export function buildLauncherVbs(opts: {
+  hostEntry: string;
+  hostExe?: string;
+  root: string;
+  port?: number;
+}): string {
+  // VBS string-literal escaping: a literal " is doubled ("").
+  const vq = (s: string) => s.replace(/"/g, '""');
+  const portArg = opts.port !== undefined ? ` --port ${opts.port}` : '';
+  // The hidden-launch line (window style 0).
+  //
+  // exe mode runs the ABSOLUTE exe path DIRECTLY via sh.Run — NOT through
+  // `cmd /c`. Reason: `cmd /c "<quoted exe>" ... "<quoted root>"` starts and
+  // ends with a quote, so cmd.exe strips the outer pair (documented in
+  // `cmd /?`) and mangles the spaced "C:\Program Files\..." path → the host
+  // never starts. WScript.Shell.Run parses the quoted exe path correctly.
+  //
+  // node mode keeps `cmd /c` so a relative `node` on PATH resolves; that line
+  // begins with `node` (not a quote), so cmd's outer-quote strip never fires.
+  const runLine = opts.hostExe
+    ? `sh.Run """" & hostExe & """ serve --root """ & root & """${portArg}", 0, False`
+    : `sh.Run "cmd /c node """ & hostEntry & """ --root """ & root & """${portArg}", 0, False`;
+  // The root as /status prints it, so a stale port file that now belongs to
+  // another project's host does not count as ours.
+  const statusRoot = `"root":${JSON.stringify(opts.root)}`;
+
+  return [
+    'Option Explicit',
+    'On Error Resume Next',
+    'Dim sh, fso, hostEntry, hostExe, root, statusRoot, port, atStartup, launchError, i',
+    'Set sh = CreateObject("WScript.Shell")',
+    'Set fso = CreateObject("Scripting.FileSystemObject")',
+    `hostEntry = "${vq(opts.hostEntry)}"`,
+    `hostExe = "${vq(opts.hostExe ?? '')}"`,
+    `root = "${vq(opts.root)}"`,
+    `statusRoot = "${vq(statusRoot)}"`,
+    'port = ""',
+    'launchError = ""',
+    'atStartup = False',
+    'If WScript.Arguments.Count > 0 Then atStartup = (LCase(WScript.Arguments(0)) = "/startup")',
+    '',
+    "' Network and mapped drives can connect a while after sign-in",
+    'If atStartup Then',
+    '  For i = 1 To 60',
+    '    If fso.FolderExists(root) Then Exit For',
+    '    WScript.Sleep 2000',
+    '  Next',
+    'End If',
+    '',
+    'If fso.FolderExists(root) Then',
+    '  Err.Clear',
+    `  ${runLine}`,
+    '  If Err.Number <> 0 Then launchError = "Could not run the host: " & Err.Description',
+    '  Err.Clear',
+    'Else',
+    '  launchError = "The project folder is not available: " & root',
+    'End If',
+    '',
+    'If launchError = "" Then',
+    '  For i = 1 To 20',
+    '    WScript.Sleep 500',
+    '    port = RunningPort()',
+    '    If port <> "" Then Exit For',
+    '  Next',
+    '  If port = "" Then launchError = "The host did not answer in time."',
+    'End If',
+    '',
+    'WriteLog',
+    'If Not atStartup Then',
+    '  If launchError = "" Then',
+    '    sh.Popup "Stikfix host is running on port " & port & "." & vbCrLf & vbCrLf & "You can start dropping notes.", 5, "Stikfix", 64',
+    '  Else',
+    '    sh.Popup "The Stikfix host did not start." & vbCrLf & vbCrLf & launchError, 0, "Stikfix", 48',
+    '  End If',
+    'End If',
+    '',
+    "' Port of the host answering for this project, or an empty string",
+    'Function RunningPort()',
+    '  On Error Resume Next',
+    '  Dim f, p, http, body',
+    '  RunningPort = ""',
+    '  p = ""',
+    '  Set f = fso.OpenTextFile(fso.BuildPath(root, ".stikfix-port"), 1)',
+    '  If Err.Number = 0 Then',
+    '    p = Trim(f.ReadAll)',
+    '    f.Close',
+    '  End If',
+    '  Err.Clear',
+    '  If Not IsNumeric(p) Then Exit Function',
+    '  Set http = CreateObject("MSXML2.ServerXMLHTTP.6.0")',
+    '  http.setTimeouts 500, 500, 1000, 3000',
+    '  http.open "GET", "http://127.0.0.1:" & p & "/status", False',
+    '  http.send',
+    '  body = ""',
+    '  body = http.responseText',
+    '  If Err.Number <> 0 Then Exit Function',
+    '  If InStr(1, body, statusRoot, vbTextCompare) > 0 Then RunningPort = p',
+    'End Function',
+    '',
+    "' Overwrite the log with the outcome of this launch (Unicode, for any path)",
+    'Sub WriteLog()',
+    '  On Error Resume Next',
+    '  Dim log',
+    `  Set log = fso.CreateTextFile(fso.BuildPath(fso.GetParentFolderName(WScript.ScriptFullName), "${LAUNCH_LOG_FILENAME}"), True, True)`,
+    '  If launchError = "" Then',
+    '    log.WriteLine Now & " started on port " & port',
+    '  Else',
+    '    log.WriteLine Now & " FAILED: " & launchError',
+    '  End If',
+    '  log.Close',
+    'End Sub',
+    '',
+  ].join('\r\n');
+}
+
 /**
  * Create a double-click launcher that starts the HTTP host backend,
  * so the user never has to open a terminal.
@@ -414,53 +542,11 @@ export function createLauncherFiles(opts: LauncherOptions): LauncherResult {
     writeFileSync(batchPath, batchContent, { encoding: 'utf8' });
     written.push(batchPath);
 
-    // Write a VBScript that launches the host HIDDEN (no console window) and
-    // shows an auto-dismissing native Windows dialog confirming it's running.
-    // VBS string-literal escaping: a literal " is doubled ("").
-    const vq = (s: string) => s.replace(/"/g, '""');
-    const vbsHostEntry = vq(hostEntry);
-    const vbsHostExe = vq(hostExe);
-    const vbsRoot = vq(rootArg);
-    const vbsPortArg = opts.port !== undefined ? ` --port ${opts.port}` : '';
-    // The hidden-launch line (window style 0).
-    //
-    // exe mode runs the ABSOLUTE exe path DIRECTLY via sh.Run — NOT through
-    // `cmd /c`. Reason: `cmd /c "<quoted exe>" ... "<quoted root>"` starts and
-    // ends with a quote, so cmd.exe strips the outer pair (documented in
-    // `cmd /?`) and mangles the spaced "C:\Program Files\..." path → the host
-    // never starts. WScript.Shell.Run parses the quoted exe path correctly, so
-    // no cmd wrapper (and no PATH lookup) is needed for an absolute exe.
-    //
-    // node mode keeps `cmd /c` so a relative `node` on PATH resolves; that line
-    // begins with `node` (not a quote), so cmd's outer-quote strip never fires.
-    const vbsRunLine = useExe
-      ? `sh.Run """" & hostExe & """ serve --root """ & root & """${vbsPortArg}", 0, False`
-      : `sh.Run "cmd /c node """ & hostEntry & """ --root """ & root & """${vbsPortArg}", 0, False`;
-    const vbsContent = [
-      'Option Explicit',
-      'Dim sh, fso, hostEntry, hostExe, root, portFile, msg, port, f',
-      'Set sh = CreateObject("WScript.Shell")',
-      'Set fso = CreateObject("Scripting.FileSystemObject")',
-      `hostEntry = "${vbsHostEntry}"`,
-      `hostExe = "${vbsHostExe}"`,
-      `root = "${vbsRoot}"`,
-      "' Launch the host hidden (window style 0), do not wait",
-      vbsRunLine,
-      "' Give it a moment to bind and write the port file",
-      'WScript.Sleep 1800',
-      'msg = "Stikfix host is running." & vbCrLf & vbCrLf & "You can start dropping notes."',
-      'portFile = root & "\\.stikfix-port"',
-      'If fso.FileExists(portFile) Then',
-      '  Set f = fso.OpenTextFile(portFile, 1)',
-      '  port = Trim(f.ReadAll)',
-      '  f.Close',
-      '  If Len(port) > 0 Then msg = "Stikfix host is running on port " & port & "." & vbCrLf & vbCrLf & "You can start dropping notes."',
-      'End If',
-      'sh.Popup msg, 5, "Stikfix", 64',
-    ].join('\r\n');
-
+    // Hidden launcher. UTF-16LE with a BOM: Windows Script Host reads anything
+    // else in the system code page, which breaks paths with e.g. Hebrew letters.
     const vbsPath = join(launcherDir(plat, home), LAUNCHER_VBS_FILENAME);
-    writeFileSync(vbsPath, vbsContent, { encoding: 'utf8' });
+    const vbs = buildLauncherVbs({ hostEntry, hostExe: opts.hostExe, root: rootArg, port: opts.port });
+    writeFileSync(vbsPath, '\uFEFF' + vbs, { encoding: 'utf16le' });
     written.push(vbsPath);
 
     // Create Desktop shortcut (.lnk) via PowerShell WScript.Shell.
@@ -623,7 +709,7 @@ interface StartupOptions {
  * an HKCU Run entry that launches the existing hidden VBS launcher (created by
  * createLauncherFiles) via wscript.exe — so no console window is shown.
  *
- * Value data: `wscript.exe "<abs vbsPath>"` — reuses the same VBS path that
+ * Value data: `wscript.exe //B //Nologo "<abs vbsPath>" /startup` — reuses the same VBS path that
  * createLauncherFiles/getLauncherPaths compute (LAUNCHER_VBS_FILENAME in the
  * stikfix data dir).
  *
@@ -639,8 +725,8 @@ export function registerStartup(opts: StartupOptions = {}): void {
   const home = opts.home ?? homedir();
   const vbsPath = join(launcherDir(plat, home), LAUNCHER_VBS_FILENAME);
   const wscriptPath = join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'wscript.exe');
-  // Value data: wscript.exe "<abs vbsPath>" — the VBS launches the host hidden.
-  const runData = `"${wscriptPath}" "${vbsPath}"`;
+  // //B suppresses script-error dialogs; /startup keeps the script itself quiet.
+  const runData = `"${wscriptPath}" //B //Nologo "${vbsPath}" /startup`;
 
   const execReg = opts.execReg ?? ((args: readonly string[]) => {
     execFileSync('reg', args as string[]);
@@ -801,6 +887,7 @@ export function unregisterNativeHost(opts: UnregisterOptions = {}): void {
   // Remove the hidden-launch VBS (win32 only — written by createLauncherFiles)
   if (plat === 'win32') {
     rmSync(join(launcherDir(plat, home), LAUNCHER_VBS_FILENAME), { force: true });
+    rmSync(join(launcherDir(plat, home), LAUNCH_LOG_FILENAME), { force: true });
   }
 
   if (plat === 'win32') {
@@ -889,6 +976,7 @@ export function enumerateArtifacts(opts: ArtifactOptions = {}): ArtifactList {
   if (lPaths.desktopEntry) paths.push(lPaths.desktopEntry);
   if (plat === 'win32') {
     paths.push(join(launcherDir(plat, home), LAUNCHER_VBS_FILENAME));
+    paths.push(join(launcherDir(plat, home), LAUNCH_LOG_FILENAME));
   }
 
   const registryKeys: string[] =

@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Git sync works for several computers or teammates in one project.** Notes used to stay on your computer once someone else had pushed first. They are now added on top of the other person's, without touching your branch or uncommitted changes.
 - **Two notes with the same number are told apart.** Editing or deleting one could change the other.
 - **A failing git sync is shown when you send a note**, and it can no longer hang waiting for a password. Notes for a folder you picked are synced in that folder's repository.
+- **No more dialogs when Windows starts.** The sign-in launcher could show a script error, for example when the project folder is on a network drive that is not connected yet. It now waits up to two minutes for the folder, stays quiet, and writes the result to `stikfix-launch.log`. Starting the host yourself now tells you if it did not start; it used to say "running" either way.
 
 ## [1.7.1] - 2026-07-18
 

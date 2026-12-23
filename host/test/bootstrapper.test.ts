@@ -26,6 +26,8 @@ import {
   enumerateArtifacts,
   unregisterNativeHost,
   createLauncherFiles,
+  buildLauncherVbs,
+  registerStartup,
   getLauncherPaths,
   launcherDir,
   registerNativeHost,
@@ -964,5 +966,55 @@ describe('buildPickerArgs — shell-safe arg arrays', () => {
   test('args array cmd is a fixed binary name (not user-controlled)', () => {
     const result = buildPickerArgs('win32', TITLE);
     assert.ok(['powershell.exe', 'osascript', 'zenity', 'kdialog'].includes(result.cmd));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Windows launcher script — text checks only; wscript itself needs Windows
+// ---------------------------------------------------------------------------
+
+describe('Windows launcher script', () => {
+  const exe = 'C:\\Program Files\\Stikfix\\stikfix-host.exe';
+  const vbs = buildLauncherVbs({ hostEntry: exe, hostExe: exe, root: 'D:\\פתקים', port: 39250 });
+  const lines = vbs.split('\r\n');
+
+  test('runs the exe directly and quoted, never through cmd (v1.6.1)', () => {
+    assert.ok(lines.includes('  sh.Run """" & hostExe & """ serve --root """ & root & """ --port 39250", 0, False'));
+    assert.ok(!vbs.includes('cmd /c'));
+    assert.ok(lines.includes('root = "D:\\פתקים"'));
+  });
+
+  test('node install keeps the cmd wrapper', () => {
+    const node = buildLauncherVbs({ hostEntry: 'C:\\s\\index.js', root: 'C:\\p' });
+    assert.ok(node.includes('sh.Run "cmd /c node """ & hostEntry & """ --root """ & root & """", 0, False'));
+  });
+
+  test('looks for its own root in the /status answer', () => {
+    assert.ok(lines.includes('statusRoot = """root"":""D:\\\\פתקים"""'));
+  });
+
+  test('handles errors before the first call, and shows dialogs only when run by hand', () => {
+    assert.ok(lines.indexOf('On Error Resume Next') < lines.findIndex((l) => l.includes('CreateObject')));
+    const guard = lines.indexOf('If Not atStartup Then');
+    const popups = lines.flatMap((l, i) => (l.includes('.Popup') ? [i] : []));
+    assert.strictEqual(popups.length, 2);
+    assert.ok(guard > 0 && popups.every((i) => i > guard && i < lines.indexOf('End If', guard)));
+  });
+
+  test('every block is closed', () => {
+    const count = (re: RegExp) => lines.filter((l) => re.test(l)).length;
+    assert.strictEqual(count(/^\s*If .* Then$/), count(/^\s*End If$/));
+    assert.strictEqual(count(/^\s*For /), count(/^\s*Next$/));
+    // An odd number of quotes means an unterminated string literal.
+    for (const l of lines.filter((x) => !x.startsWith("'"))) {
+      assert.strictEqual((l.match(/"/g) ?? []).length % 2, 0, l);
+    }
+  });
+
+  test('the sign-in entry runs it quietly', () => {
+    const calls: string[][] = [];
+    registerStartup({ plat: 'win32', home: tmpdir(), execReg: (a) => { calls.push([...a]); } });
+    const data = calls[0][calls[0].indexOf('/d') + 1];
+    assert.match(data, /wscript\.exe" \/\/B \/\/Nologo ".*stikfix-host\.vbs" \/startup$/);
   });
 });
