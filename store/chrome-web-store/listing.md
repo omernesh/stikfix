@@ -32,7 +32,7 @@ stikfix turns browser-based UI review into a precise, file-based loop between yo
 
 ─── HOW IT WORKS ───
 
-1. Run `npx stikfix init --root /path/to/your/project` (one time, no admin rights). This registers the companion localhost host and drops a desktop launcher. Nothing is sent to any server — everything stays on your machine.
+1. Run `npx --yes stikfix@latest init --root /path/to/your/project` (one time, no admin rights). This registers the companion localhost host and drops a desktop launcher. Nothing is sent to any server — everything stays on your machine.
 
 2. Click "Enter Review Mode" on any page. Drop sticky notes — free-floating, or click an element to anchor. Anchored notes auto-capture the CSS selector, computed styles, outerHTML, bounding box, React component name, and an element-highlight screenshot. Nothing to type beyond your actual comment.
 
@@ -51,7 +51,7 @@ stikfix turns browser-based UI review into a precise, file-based loop between yo
 • Pin decluttering — overlapping pins fan out so dense pages stay readable.
 • Persistent pins — notes survive page reloads; backed by host-side CRUD over the localhost relay.
 • Per-origin routing — first note on a new site opens a folder picker; choice is remembered for every subsequent tab on that origin.
-• Cross-browser — the same artifact runs in Chrome and Edge; `npx stikfix init` registers both.
+• Cross-browser — the same artifact runs in Chrome and Edge; `npx --yes stikfix@latest init` registers both.
 
 ─── WHO IT'S FOR ───
 
@@ -63,7 +63,7 @@ Developers who do UI review with an AI coding agent (Claude, Cursor, Copilot, or
 
 Install it with one command (Node 20+, no admin rights):
 
-  npx stikfix init --root /path/to/your/project
+  npx --yes stikfix@latest init --root /path/to/your/project
 
 The host is a small Node.js process that runs entirely on your machine. It registers itself via Chrome's Native Messaging API — the extension communicates with it through the OS, not over the internet. No cloud account, no sign-up, no subscription.
 
@@ -92,7 +92,7 @@ MIT licensed. https://github.com/omernesh/stikfix
 
 This extension requires a companion native-messaging host to be installed and running on the reviewer's machine before the core functionality (note capture, pin display) is testable. The host is installed via:
 
-  npx stikfix init --root /tmp/stikfix-test
+  npx --yes stikfix@latest init --root /tmp/stikfix-test
 
 After running that command, start the host via the desktop launcher it creates, then open any web page, click the extension icon, and click "Enter Review Mode."
 

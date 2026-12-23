@@ -36,7 +36,7 @@ When you drop a sticky note, stikfix captures:
 
 ### Where data goes
 
-All captured data is sent only to **your own localhost host** (the `stikfix` npm package running on your machine, bound to `127.0.0.1`). The connection is authenticated with a token that is exchanged through the operating system's Native Messaging API — the token is never transmitted over a network. The host writes note content as `.md` files and screenshots as `.png` files into the project folder you specified at setup (`npx stikfix init --root <folder>`).
+All captured data is sent only to **your own localhost host** (the `stikfix` npm package running on your machine, bound to `127.0.0.1`). The connection is authenticated with a token that is exchanged through the operating system's Native Messaging API — the token is never transmitted over a network. The host writes note content as `.md` files and screenshots as `.png` files into the project folder you specified at setup (`npx --yes stikfix@latest init --root <folder>`).
 
 ### When stikfix uses the network
 

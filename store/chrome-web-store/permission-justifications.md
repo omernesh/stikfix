@@ -40,7 +40,7 @@ Needed to detect URL changes inside single-page applications. When the user navi
 
 ### `nativeMessaging`
 
-Needed to communicate with the `com.stikfix.host` companion host, which is installed separately on the user's machine via `npx stikfix init`. The extension uses the Native Messaging API to exchange an authentication token with the host at pairing time (so the token never travels over a network) and to trigger folder-picker dialogs on the host. All note writes use the HTTP relay on 127.0.0.1; native messaging is used for the secure pairing channel and for OS-level interactions (folder picker).
+Needed to communicate with the `com.stikfix.host` companion host, which is installed separately on the user's machine via `npx --yes stikfix@latest init`. The extension uses the Native Messaging API to exchange an authentication token with the host at pairing time (so the token never travels over a network) and to trigger folder-picker dialogs on the host. All note writes use the HTTP relay on 127.0.0.1; native messaging is used for the secure pairing channel and for OS-level interactions (folder picker).
 
 ### `alarms`
 

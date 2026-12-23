@@ -25,7 +25,7 @@ stikfix turns browser-based UI review into a precise, file-based loop between yo
 
 HOW IT WORKS
 
-1. Run `npx stikfix init --root /path/to/your/project` (one time, no admin rights). This registers the companion localhost host via Firefox's Native Messaging API and drops a desktop launcher.
+1. Run `npx --yes stikfix@latest init --root /path/to/your/project` (one time, no admin rights). This registers the companion localhost host via Firefox's Native Messaging API and drops a desktop launcher.
 
 2. Click "Enter Review Mode" on any page. Drop sticky notes — free-floating, or click an element to anchor. Anchored notes auto-capture the CSS selector, computed styles, outerHTML, bounding box, React component name, and an element-highlight screenshot.
 
@@ -55,7 +55,7 @@ This extension requires a companion localhost host to function.
 
 Install it with one command (Node 20+, no admin rights):
 
-  npx stikfix init --root /path/to/your/project
+  npx --yes stikfix@latest init --root /path/to/your/project
 
 The host is a small Node.js process that runs entirely on your machine, registered via Firefox's Native Messaging API. No cloud account, no sign-up, no subscription. Everything stays on your machine.
 
@@ -115,11 +115,11 @@ The extension contains no obfuscated code. All dependencies are open source and 
 
 This extension requires a companion native-messaging host to be installed and running before the core functionality is testable. The host is installed via:
 
-  npx stikfix init --root /tmp/stikfix-test
+  npx --yes stikfix@latest init --root /tmp/stikfix-test
 
 After running that command, start the host via the desktop launcher it creates, then open any web page, click the extension toolbar button, and click "Enter Review Mode."
 
-Firefox native messaging uses `allowed_extensions` (add-on ID: `stikfix@stikfix.com`) rather than `allowed_origins`. The `npx stikfix init` command writes the correct Firefox manifest to:
+Firefox native messaging uses `allowed_extensions` (add-on ID: `stikfix@stikfix.com`) rather than `allowed_origins`. The `npx --yes stikfix@latest init` command writes the correct Firefox manifest to:
   - macOS: ~/Library/Application Support/Mozilla/NativeMessagingHosts/com.stikfix.host.json
   - Linux: ~/.mozilla/native-messaging-hosts/com.stikfix.host.json
   - Windows: HKCU\Software\Mozilla\NativeMessagingHosts\com.stikfix.host

@@ -28,7 +28,7 @@ The store gives the extension its own ID, different from the one our installer u
 
 ### 4. Submit (owner)
 
-- [ ] Upload the package of the version that knows the store ID, install it on a separate browser profile with `npx stikfix init`, and check that it pairs.
+- [ ] Upload the package of the version that knows the store ID, install it on a separate browser profile with `npx --yes stikfix@latest init`, and check that it pairs.
 - [ ] Submit for review. `nativeMessaging` and access to all sites usually mean a closer look by a person.
 
 For every later release: `npm run pack:store`, upload, submit. Updates reach people only after the review, so the host must keep working with the previous extension version.
@@ -70,7 +70,7 @@ For every later release: `npm run pack:store`, upload, submit. Updates reach peo
 
 - [ ] Paste the "Reviewer Notes for AMO" block from `store/firefox-amo/listing.md` into the AMO reviewer notes field
 - [ ] Note: Firefox native messaging uses `allowed_extensions` (add-on ID), not `allowed_origins`
-- [ ] Note: companion host (`npx stikfix init`) must be installed before extension can be fully exercised
+- [ ] Note: companion host (`npx --yes stikfix@latest init`) must be installed before extension can be fully exercised
 
 ### Review process
 
@@ -85,7 +85,7 @@ For every later release: `npm run pack:store`, upload, submit. Updates reach peo
 The extension is useless without the companion host. Before promoting either store listing, verify:
 
 - [ ] `stikfix` npm package at https://www.npmjs.com/package/stikfix reflects the current version
-- [ ] `npx stikfix init --root <path>` works on Windows, macOS, and Linux
+- [ ] `npx --yes stikfix@latest init --root <path>` works on Windows, macOS, and Linux
 - [ ] The npm README links to the CWS listing URL (update after CWS approval)
 
 The extension listing and the npm package are tightly coupled — keep them in sync. If a host update changes the protocol or token format, bump both versions and update both store listings.
@@ -98,6 +98,6 @@ The extension listing and the npm package are tightly coupled — keep them in s
 
 2. **`<all_urls>` optional permission** — CWS may ask why this is needed. Answer: the extension is a developer tool that must work on any URL the developer chooses to review; a fixed host-pattern list is not feasible. It is optional and requested only on demand.
 
-3. **Companion host dependency** — Reviewers cannot fully exercise the note-capture flow without running `npx stikfix init`. The reviewer notes template in both listing files explains this. Offer to assist reviewers via the support email if needed.
+3. **Companion host dependency** — Reviewers cannot fully exercise the note-capture flow without running `npx --yes stikfix@latest init`. The reviewer notes template in both listing files explains this. Offer to assist reviewers via the support email if needed.
 
 4. **AMO source review** — AMO reviewers will examine the source zip. Ensure `npm run build:firefox` from the source zip produces the submitted artifact. Test this before submitting.
