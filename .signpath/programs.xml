@@ -8,7 +8,9 @@
     <pe-file path="stikfix-host.exe" product-name="Stikfix" product-version="${version}">
       <authenticode-sign />
     </pe-file>
-    <pe-file path="uninstaller.exe" product-name="Stikfix" product-version="${version}">
+    <!-- No product check: Inno Setup pads its names with spaces, which SignPath doesn't
+         accept as equal. scripts/installer-test.ps1 checks them instead. -->
+    <pe-file path="uninstaller.exe">
       <authenticode-sign />
     </pe-file>
   </zip-file>

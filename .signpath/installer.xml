@@ -5,7 +5,8 @@
     <parameter name="version" required="true" />
   </parameters>
   <zip-file>
-    <pe-file path="stikfix-setup-${version}.exe" product-name="Stikfix" product-version="${version}">
+    <!-- No product check, for the same reason as the uninstaller in programs.xml. -->
+    <pe-file path="stikfix-setup-${version}.exe">
       <authenticode-sign />
     </pe-file>
   </zip-file>
