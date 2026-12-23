@@ -178,26 +178,30 @@ more than one computer — capture a note on your laptop, `git pull` on your
 desktop, and your agent sees it there.
 
 - **Enable it** with the **"Sync notes to git"** toggle in the extension
-  popup for that project, or set it as a machine-level default by launching
-  the host with the `--git-sync` flag.
+  popup. The switch belongs to the project folder shown there and covers no
+  other folder. Launching a host with the `--git-sync` flag turns it on for that
+  host's own project.
 - **Requirements:** the project must be a git repository with a configured
   remote you can push to. stikfix uses your machine's existing git auth
   (SSH key / credential manager) — it never stores or handles a token itself.
 - **What it does:** after writing a captured note (and any screenshot PNGs)
-  to disk, the host runs `git add`, `git commit`, and `git push` — all
-  pathspec-limited to `notes/`, so it only ever commits notes and never
-  touches your code changes.
+  to disk, the host commits `notes/` and pushes it. It never pushes your own
+  unpushed commits and never touches your code changes. While you have unpushed
+  commits, the notes are pushed as a separate commit, and that commit is linked
+  into your local branch so that your next pull or push goes through as usual.
+- **First push:** the branch must already exist on the remote. Run
+  `git push -u` once for a new branch; stikfix does not publish a branch for you.
 - **Multi-computer workflow:** capture notes on machine A → they're pushed
   automatically → `git pull` on machine B → your AI agent (via the
   `review-notes` skill) sees them. The skill also pulls before reading and
   pushes its own frontmatter updates (`status: resolved`, `reply`, etc.) back
   up — see [`skill/SKILL.md`](skill/SKILL.md).
-- **Working at the same time:** if someone else pushed first, stikfix adds your
-  notes on top of theirs without touching your branch or your uncommitted
-  changes (needs git 2.38 or newer). Your next `git pull` brings the two
-  together. If you also have unpushed commits of your own, it leaves them alone
-  and tells you to pull and push. Two notes may end up with the same number;
-  each keeps its own file and pin.
+- **Working at the same time:** if someone else pushed first, stikfix combines
+  your notes with theirs without touching your files. Your next `git pull` brings
+  the two together. Edited, deleted and archived notes are synced with the next
+  note you send. If the same note was changed on both computers, stikfix
+  overwrites neither and asks you to run `git pull`. Two notes may end up with
+  the same number; each keeps its own file and pin.
 - **When a sync fails,** the note is still saved on your computer, and stikfix
   tells you why in the popup and on your next Send.
 - **Repo size:** screenshots are committed as PNGs alongside their notes, so

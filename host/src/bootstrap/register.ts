@@ -422,7 +422,7 @@ export function buildLauncherVbs(opts: {
     'If fso.FolderExists(root) Then',
     '  Err.Clear',
     `  ${runLine}`,
-    '  If Err.Number <> 0 Then launchError = "Could not run the host: " & Err.Description',
+    `  If Err.Number <> 0 Then launchError = "Could not run the host: " & ${opts.hostExe ? 'hostExe' : 'hostEntry'} & " " & Err.Description`,
     '  Err.Clear',
     'Else',
     '  launchError = "The project folder is not available: " & root',

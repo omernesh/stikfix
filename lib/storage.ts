@@ -8,6 +8,7 @@
  */
 
 import { storage } from 'wxt/utils/storage';
+import { migrateGitSync, type GitSyncMap } from './git-sync-prefs.js';
 import type { HostEntry, RecentProject, StorageState } from './types.js';
 
 // ---------------------------------------------------------------------------
@@ -35,18 +36,8 @@ export const sfxOriginMap = storage.defineItem<Record<string, string>>(
 /**
  * Extension preferences.
  *
- * Key choice for `gitSync` (git-sync opt-in toggle, per project):
- *   - `reviewMode` is keyed by tabId (ephemeral — a tab-scoped UI state, reset
- *     across browser restarts, meaningless once the tab closes). NOT reusable
- *     for gitSync, which must persist per PROJECT, not per tab.
- *   - `gitSync` is keyed by the STABLE host registry name (`HostEntry.name`,
- *     i.e. the `sfxRegistry` key). This is exactly the identifier GET_ROUTE
- *     resolves to for a tab's origin, and the same one handleSendAnnotation
- *     (background.ts) resolves to for the host a note is sent to — so the
- *     popup checkbox and the send-time lookup always agree on the same key.
- *     It stays stable across tabs, popup re-opens, and host restarts/port
- *     changes (registry entries are reconciled by name — see
- *     lib/routing.ts reconcileRegistry — never by port).
+ * `reviewMode` is keyed by tabId (gone once the tab closes). `gitSync` is keyed by
+ * project folder; read it through loadGitSync() and see lib/git-sync-prefs.ts.
  */
 export const sfxPrefs = storage.defineItem<{
   reviewMode: Record<string, boolean>;
@@ -84,4 +75,13 @@ export async function loadStorageState(): Promise<StorageState> {
     sfxRecent.getValue(),
   ]);
   return { registry, tokens, originMap, prefs, recent };
+}
+
+/** The git-sync switches by folder, converting the per-host ones of older versions. */
+export async function loadGitSync(): Promise<GitSyncMap> {
+  const prefs = await sfxPrefs.getValue();
+  const migrated = migrateGitSync(prefs.gitSync, await sfxRegistry.getValue());
+  if (migrated === null) return prefs.gitSync ?? {};
+  await sfxPrefs.setValue({ ...prefs, gitSync: migrated });
+  return migrated;
 }
