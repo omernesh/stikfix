@@ -403,7 +403,7 @@ async function renderRoutingLine(): Promise<void> {
     if (resp && resp.ok && resp.host) {
       const host = resp.host as HostEntry;
       routingLineEl.textContent =
-        '→ ' + host.name + ' · ' + host.notesDir;
+        '→ ' + (host.displayName ?? host.name) + ' · ' + host.notesDir;
       await setActiveHost(host.name);
     } else {
       routingLineEl.textContent = 'unmapped — pick on page';
@@ -786,7 +786,7 @@ reviewBtn.addEventListener('click', async () => {
   if (resp.route) {
     const host = resp.route;
     routingLineEl.textContent =
-      '→ ' + host.name + ' · ' + host.notesDir;
+      '→ ' + (host.displayName ?? host.name) + ' · ' + host.notesDir;
   }
 
   // Review Mode is now active — close the popup so the user lands straight on

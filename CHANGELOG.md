@@ -5,6 +5,13 @@ All notable changes to **stikfix** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- **Notes no longer fail with a bare "unauthorized" ([#2](https://github.com/omernesh/stikfix/issues/2)).** When a project's host stopped and another project's host took over its port, the extension kept sending the first project's token to the second host, and its automatic re-pairing refreshed the default project's token instead of the one that was needed. The extension now finds the right running host, pairs with that one, and delivers the note. If the project's host is not running, the message says so and tells you what to do. A note is never delivered to a different project's folder.
+- **The target label names the folder your notes go to.** It could show one project's name next to another project's path.
+- **Several projects found at once are all paired.** Only the last one kept its token before.
+
 ## [1.7.1] - 2026-07-18
 
 ### Added
