@@ -6,6 +6,7 @@
  * In memory only: a host restarted between the two attempts cannot tell.
  */
 
+import { createHash } from 'node:crypto';
 import type { AnnotationPayload } from './types.js';
 
 export interface SentNote {
@@ -17,12 +18,13 @@ const MAX_REMEMBERED = 200;
 const sent = new Map<string, SentNote>();
 
 /**
- * Identity of one send. It includes the content: text or a screenshot added
- * between two attempts must be written, never dropped as "already sent".
+ * Identity of one send. It includes the content: text or a screenshot added or
+ * replaced between two attempts must be written, never dropped as "already sent".
  */
 export function sendKey(notesDir: string, p: AnnotationPayload): string | null {
   if (typeof p.requestId !== 'string' || p.requestId === '') return null;
-  return JSON.stringify([notesDir, p.requestId, p.comment, p.screenshots?.length ?? 0]);
+  const shots = createHash('sha256').update(JSON.stringify(p.screenshots ?? [])).digest('hex');
+  return JSON.stringify([notesDir, p.requestId, p.comment, shots]);
 }
 
 export function findSent(key: string | null): SentNote | undefined {

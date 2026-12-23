@@ -167,6 +167,62 @@ describe('git-sync between two computers', () => {
     assert.match(log(), /wip/);
   });
 
+  const hook = (root: string, name: string, script: string) =>
+    writeFileSync(join(root, '.git', 'hooks', name), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+
+  for (const [when, name] of [['pushed', 'pre-push'], ['committed', 'post-commit']]) {
+    test(`switching branches while a note is being ${when} never loses it`, async () => {
+      git(desktop, 'branch', 'feature');
+      writeFileSync(join(desktop, 'app.txt'), 'my own commit\n');
+      git(desktop, 'commit', '-qam', 'wip');
+      const feature = git(desktop, 'rev-parse', 'feature');
+      hook(desktop, name, 'git checkout -q feature');
+      await capture(desktop, N1);
+      rmSync(join(desktop, '.git', 'hooks', name));
+
+      ok(desktop);
+      assert.equal(git(desktop, 'rev-parse', 'feature'), feature, 'the other branch is untouched');
+      assert.ok(remoteFiles().includes(`notes/${N1}`));
+      git(desktop, 'commit', '-q', '--allow-empty', '-m', 'work on feature');
+      git(desktop, 'checkout', '-q', 'main');
+      git(desktop, 'merge', '-q', '--no-edit', 'feature');
+      git(desktop, 'pull', '-q', '--no-rebase', '--no-edit');
+      assert.ok(existsSync(join(desktop, 'notes', N1)));
+      assert.doesNotMatch(log(), /wip/);
+    });
+  }
+
+  test('a note commit undone during the push is not marked as merged', async () => {
+    writeFileSync(join(desktop, 'app.txt'), 'my own commit\n');
+    git(desktop, 'commit', '-qam', 'wip');
+    const wip = git(desktop, 'rev-parse', 'HEAD');
+    hook(desktop, 'pre-push', 'git reset -q --hard HEAD~1');
+    await capture(desktop, N1);
+    rmSync(join(desktop, '.git', 'hooks', 'pre-push'));
+    ok(desktop);
+    assert.equal(git(desktop, 'rev-parse', 'HEAD'), wip);
+    git(desktop, 'pull', '-q', '--no-rebase', '--no-edit');
+    assert.ok(existsSync(join(desktop, 'notes', N1)), 'the published note comes back');
+  });
+
+  test('my edits inside an unpushed merge commit stay private', async () => {
+    writeFileSync(join(laptop, 'other.txt'), 'theirs\n');
+    git(laptop, 'add', '.');
+    git(laptop, 'commit', '-qm', 'theirs');
+    git(laptop, 'push', '-q');
+    git(desktop, 'commit', '-q', '--allow-empty', '-m', 'empty');
+    git(desktop, 'pull', '-q', '--no-rebase', '--no-commit');
+    writeFileSync(join(desktop, 'app.txt'), 'edited in the merge\n');
+    git(desktop, 'commit', '-qam', 'merge');
+
+    await capture(desktop, N1);
+    ok(desktop);
+    assert.equal(onRemote('app.txt'), 'v1');
+    assert.deepEqual(remoteFiles(), ['app.txt', `notes/${N1}`, 'other.txt']);
+    git(desktop, 'push', '-q');
+    assert.equal(onRemote('app.txt'), 'edited in the merge');
+  });
+
   test('the same note changed on both computers: reported, nothing overwritten, fixed by a pull', async () => {
     await capture(laptop, N1);
     git(desktop, 'pull', '-q');

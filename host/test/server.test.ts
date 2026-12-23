@@ -286,6 +286,17 @@ describe('stikfix-host server integration', () => {
       assert.notEqual(b.file, a.file);
     });
 
+    it('a screenshot replaced between attempts is written; the same one is not repeated', async () => {
+      const shot = (tail: string) => ({
+        requestId: 'r4', screenshots: [{ kind: '+1', mime: 'image/png', dataUrl: `data:image/png;base64,iVBORw0KGgo${tail}` }],
+      });
+      const [a, same, replaced] = [await post(shot('=')), await post(shot('=')), await post(shot('AAAA='))];
+      assert.equal(a.status, 200);
+      assert.equal(same.file, a.file);
+      assert.equal(replaced.status, 200);
+      assert.notEqual(replaced.file, a.file);
+    });
+
     it('a failed attempt is not remembered', async () => {
       const shot = (dataUrl: string) => ({ requestId: 'r3', screenshots: [{ kind: '+1', mime: 'image/png', dataUrl }] });
       assert.equal((await post(shot('data:image/png;base64,AAAA'))).status, 400);
@@ -936,12 +947,20 @@ describe('D-04: optional targetDir on annotation endpoints (09-05)', () => {
       assert.equal(git(repoB, 'log', '--format=%s'), 'wip');
       fixture.cfg.gitSync = false;
 
+      // Extensions up to 1.7.1 name no folder; and a folder that is not this one does not count.
+      const old = await send({ gitSync: true });
+      assert.match(old.syncError ?? '', /update the stikfix extension/);
+      assert.match((await send({ gitSync: true, gitSyncFolder: fixture.cfg.root })).syncError ?? '', /this note went to/);
+      assert.equal(git(repoB, 'log', '--format=%s'), 'wip');
+      const status0 = (await status(repoB)).gitSyncStatus;
+      assert.equal(status0?.ok, false);
+
       // Switched on for this folder: runs here, and the failed push (no remote) is reported here.
-      await send({ gitSync: true });
-      for (let i = 0; i < 100 && !(await status(repoB)).gitSyncStatus; i++) await new Promise((r) => setTimeout(r, 50));
+      await send({ gitSync: true, gitSyncFolder: repoB });
+      for (let i = 0; i < 100 && !/git push/.test((await status(repoB)).gitSyncStatus?.error ?? ''); i++) await new Promise((r) => setTimeout(r, 50));
       assert.match((await status(repoB)).gitSyncStatus?.error ?? '', /git push -u/);
       assert.equal((await status()).gitSyncStatus, null, "the host's own project is unaffected");
-      assert.match((await send({ gitSync: true })).syncError ?? '', /git push -u/);
+      assert.match((await send({ gitSync: true, gitSyncFolder: repoB })).syncError ?? '', /git push -u/);
 
       const noToken = await fetch(`${fixture.baseUrl}/git-status`);
       assert.equal(noToken.status, 401);
@@ -958,7 +977,7 @@ describe('D-04: optional targetDir on annotation endpoints (09-05)', () => {
       const res = await fetch(`${fixture.baseUrl}/annotation`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Stikfix-Token': TEST_TOKEN },
-        body: JSON.stringify({ ...freePayload('plain', targetRoot), gitSync: true }),
+        body: JSON.stringify({ ...freePayload('plain', targetRoot), gitSync: true, gitSyncFolder: targetRoot }),
       });
       assert.equal((await res.json() as { syncError?: string }).syncError, undefined);
       await gitSyncNote({ root: targetRoot, notesDir: join(targetRoot, 'notes'), serial: 9 });
