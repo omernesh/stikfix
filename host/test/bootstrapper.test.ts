@@ -982,6 +982,14 @@ describe('Windows launcher script', () => {
     assert.ok(lines.includes('  sh.Run """" & hostExe & """ serve --root """ & root & """ --port 39250", 0, False'));
     assert.ok(!vbs.includes('cmd /c'));
     assert.ok(lines.includes('root = "D:\\פתקים"'));
+    assert.match(vbs, /"Could not run the host: " & hostExe & /, 'a failure names the missing file');
+  });
+
+  test('installer: shortcuts may show the result, only sign-in is silent', () => {
+    const iss = readFileSync(join(process.cwd(), 'installer', 'stikfix.iss'), 'utf8');
+    const starts = iss.split(/\r?\n/).filter((l) => l.includes('stikfix-host.vbs""') && l.includes('wscript.exe'));
+    assert.equal(starts.length, 3);
+    for (const line of starts) assert.ok(!line.includes('//B'), line);
   });
 
   test('node install keeps the cmd wrapper', () => {

@@ -38,3 +38,21 @@ export function rootFromNotesDir(notesDir: string | undefined | null): string | 
   const parent = trimmed.slice(0, idx);
   return parent.length > 0 ? parent : undefined;
 }
+
+/**
+ * Disambiguate an sfxOriginMap value (D-04).
+ *
+ * sfxOriginMap stores BOTH origin→host-name (Phase 3) and origin→folder (09-04).
+ * A FOLDER is an absolute path; a host name is a bare registry key. We detect a
+ * folder by absolute-path shape:
+ *   - POSIX: starts with '/'
+ *   - Windows: drive-letter prefix like `C:\` (also tolerate `C:/`)
+ * Host names never look like absolute paths, so this never misclassifies an
+ * existing origin→host entry.
+ */
+export function isFolderValue(v: string | undefined | null): v is string {
+  if (typeof v !== 'string' || v.length === 0) return false;
+  if (v.startsWith('/')) return true;            // POSIX absolute
+  if (/^[A-Za-z]:[\\/]/.test(v)) return true;    // Windows drive-letter absolute
+  return false;
+}

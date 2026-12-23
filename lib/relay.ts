@@ -10,8 +10,8 @@ export interface RelayDeps {
   fetchImpl: typeof fetch;
   /** Scan the port range for live hosts. */
   discover: () => Promise<HostEntry[]>;
-  /** Persist corrected ports for the hosts just discovered. */
-  saveDiscovered: (discovered: HostEntry[]) => Promise<void>;
+  /** Persist the hosts just discovered; returns them under their stored names. */
+  saveDiscovered: (discovered: HostEntry[]) => Promise<HostEntry[]>;
   loadTokens: () => Promise<Record<string, string>>;
   /** Re-pair with THIS live host over native messaging; returns its current token. */
   fetchToken: (host: HostEntry) => Promise<{ ok: true; token: string } | { ok: false; error: string }>;
@@ -89,8 +89,8 @@ export async function relayFetchWithRepair(
 
   async function relocate(): Promise<HostEntry | null> {
     const discovered = await deps.discover();
-    if (discovered.length > 0) await deps.saveDiscovered(discovered);
-    return findLiveHost(discovered, host, req.targetDir);
+    if (discovered.length === 0) return null;
+    return findLiveHost(await deps.saveDiscovered(discovered), host, req.targetDir);
   }
 }
 
