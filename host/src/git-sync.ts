@@ -19,9 +19,10 @@
  */
 
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 // ---------------------------------------------------------------------------
@@ -57,6 +58,10 @@ const execFileP = promisify(execFile);
  * the owner's own git commands.
  */
 const NETWORK_TIMEOUT_MS = 30 * 60_000;
+
+/** After this long the status says so; git itself keeps running. */
+const BUSY_AFTER_MS = 5 * 60_000;
+const GIT_BUSY = 'git is still busy, maybe with a commit hook or a signing prompt. Notes are saved and will sync when it finishes';
 
 /**
  * Run git unattended: never wait for a password on a terminal nobody sees, and
@@ -130,6 +135,11 @@ export function getLastGitSyncStatus(root: string | null = lastRoot): GitSyncSta
   return (root !== null && statusByRoot.get(root)) || null;
 }
 
+/** Record that a requested sync did not run, and why. */
+export function recordSkippedSync(root: string, error: string): void {
+  record(root, { ok: false, error });
+}
+
 // ---------------------------------------------------------------------------
 // Publishing — push notes, and only notes
 // ---------------------------------------------------------------------------
@@ -195,9 +205,15 @@ class Repo {
     return this.git(['commit-tree', ...sign, tree, ...parents.flatMap((p) => ['-p', p]), '-m', message]);
   }
 
-  async pushTarget(): Promise<PushTarget> {
-    const branch = await this.ask(['symbolic-ref', 'HEAD']);
-    if (!branch) throw new Error('no branch is checked out');
+  async isRebasing(): Promise<boolean> {
+    for (const name of ['rebase-merge', 'rebase-apply']) {
+      const path = await this.git(['rev-parse', '--git-path', name]);
+      if (existsSync(resolve(this.top, path))) return true;
+    }
+    return false;
+  }
+
+  async pushTarget(branch: string): Promise<PushTarget> {
     const format = ['push:remotename', 'push', 'upstream', 'upstream:remoteref'].map((f) => `%(${f})`).join('%00');
     const [remote, push, upstream, upstreamRef] = (await this.git(['for-each-ref', `--format=${format}`, branch])).split('\0');
     if (!remote || !push) {
@@ -216,9 +232,13 @@ class Repo {
  * based on the last state both sides share. Once pushed, that commit also becomes
  * a parent of the local branch: git then knows the published note and the local
  * one are the same, so later edits, deletions and pulls combine cleanly.
+ *
+ * Everything here names `branch` (a full ref), never HEAD: the owner may check out
+ * another branch while a push is running.
  */
-async function publishNotes(repo: Repo, head: string, message: string): Promise<void> {
-  const target = await repo.pushTarget();
+async function publishNotes(repo: Repo, branch: string, message: string): Promise<void> {
+  const target = await repo.pushTarget(branch);
+  const head = await repo.git(['rev-parse', branch]);
 
   for (let attempt = 0; ; attempt++) {
     const remoteHead = await repo.ask(['rev-parse', '--verify', '-q', `${target.tracking}^{commit}`]);
@@ -226,10 +246,11 @@ async function publishNotes(repo: Repo, head: string, message: string): Promise<
     const base = (await repo.ask(['merge-base', remoteHead, head]))?.split('\n')[0];
     if (!base) throw new Error('this branch and the remote share no history');
 
-    const ownWork = await repo.git([
-      'rev-list', '-n', '1', '--no-merges', '--full-history', `${remoteHead}..${head}`,
-      '--', ':/', `:(top,exclude,literal)${repo.notes}`,
-    ]);
+    const outsideNotes = ['--', ':/', `:(top,exclude,literal)${repo.notes}`];
+    // The second question catches edits made inside a merge commit.
+    const ownWork =
+      (await repo.git(['rev-list', '-n', '1', '--no-merges', '--full-history', `${remoteHead}..${head}`, ...outsideNotes])) ||
+      (await repo.git(['diff-tree', '-r', '--name-only', base, head, ...outsideNotes]));
     const notesTip = ownWork ? await commitNotesOnly(repo, base, head, message) : head;
     const publish = base === remoteHead ? notesTip : await mergeNotes(repo, base, remoteHead, notesTip);
     try {
@@ -239,7 +260,7 @@ async function publishNotes(repo: Repo, head: string, message: string): Promise<
       await repo.git(['fetch', target.remote]);
       continue;
     }
-    if (ownWork) await joinLocalBranch(repo, head, notesTip, message);
+    if (ownWork) await joinLocalBranch(repo, branch, head, notesTip, message);
     return;
   }
 }
@@ -273,13 +294,21 @@ async function mergeNotes(repo: Repo, base: string, remoteHead: string, notesTip
  * Record the published notes commit in the local branch's history. The files stay
  * exactly as they are: only the parents change. Compare-and-swap, so a commit the
  * owner makes at the same moment is built upon, never lost.
+ *
+ * Skipped when the branch no longer contains the note commit (reset or amended) or
+ * is being rebased. Claiming the published notes as merged there would make git
+ * treat the missing note as deleted.
  */
-async function joinLocalBranch(repo: Repo, noteCommit: string, published: string, message: string): Promise<void> {
+async function joinLocalBranch(
+  repo: Repo, branch: string, noteCommit: string, published: string, message: string,
+): Promise<void> {
   for (let attempt = 0; attempt < 3; attempt++) {
-    const head = await repo.git(['rev-parse', 'HEAD']);
+    const head = await repo.git(['rev-parse', branch]);
+    if ((await repo.ask(['merge-base', '--is-ancestor', noteCommit, head])) === null) return;
+    if (await repo.isRebasing()) return;
     const parents = head === noteCommit ? await repo.git(['rev-parse', `${head}^@`]) : head;
     const joined = await repo.commitTree(`${head}^{tree}`, [...parents.split('\n'), published], message);
-    if ((await repo.ask(['update-ref', '-m', message, 'HEAD', joined, head])) !== null) return;
+    if ((await repo.ask(['update-ref', '-m', message, branch, joined, head])) !== null) return;
   }
 }
 
@@ -323,9 +352,15 @@ export function gitSyncNote(args: {
   notesDir: string;
   serial: number;
   execFileFn?: ExecFileFn;
+  busyAfterMs?: number;
 }): Promise<void> {
   const { root, notesDir, serial } = args;
   const run = args.execFileFn ?? execFileAsync;
+
+  // A hook or signing prompt may never return, and then every later note waits too.
+  // Killing git would leave its lock behind, so say what is going on instead.
+  const busy = setTimeout(() => record(root, { ok: false, error: GIT_BUSY }), args.busyAfterMs ?? BUSY_AFTER_MS);
+  busy.unref();
 
   // Chain onto the queue; the wrapped body never rejects.
   const next = gitQueue.then(async () => {
@@ -334,6 +369,13 @@ export function gitSyncNote(args: {
         record(root, { ok: false, error: NOT_A_GIT_REPO });
         return;
       }
+
+      // Branch and paths are pinned before the commit: the owner may switch branches at
+      // any time, and that can even remove the notes folder.
+      const repo = await Repo.open(run, notesDir);
+      const quiet = (...a: string[]) => run('git', a, { cwd: root }).then((r) => r.stdout.trim(), () => '');
+      const branch = await quiet('symbolic-ref', 'HEAD');
+      const before = branch && (await quiet('rev-parse', '--verify', '-q', branch));
 
       // Stage only the notes dir (absolute path is fine with cwd=root).
       await run('git', ['add', '--', notesDir], { cwd: root });
@@ -351,14 +393,19 @@ export function gitSyncNote(args: {
         throw commitErr;
       }
 
-      const repo = await Repo.open(run, notesDir);
-      await publishNotes(repo, await repo.git(['rev-parse', 'HEAD']), message);
+      if (!branch) throw new Error('no branch is checked out');
+      if ((await repo.git(['rev-parse', '--verify', '-q', branch])) === before) {
+        throw new Error('the branch was switched while the note was being committed. It is committed on the other branch');
+      }
+      await publishNotes(repo, branch, message);
 
       record(root, { ok: true });
     } catch (err) {
       const e = err as { message?: string; stderr?: string };
       const detail = (e.stderr && e.stderr.trim()) || e.message || String(err);
       record(root, { ok: false, error: detail });
+    } finally {
+      clearTimeout(busy);
     }
   });
 
