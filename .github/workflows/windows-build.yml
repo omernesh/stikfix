@@ -45,10 +45,16 @@ jobs:
           TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
           ORGANIZATION: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
         run: |
-          if ($env:GITHUB_REF -ne 'refs/heads/main') { throw 'Signed builds are made from main only.' }
+          if ($env:GITHUB_REF_TYPE -ne 'tag') { throw 'Signed builds are made from a release tag. Choose it under "Use workflow from".' }
           if (-not $env:TOKEN -or -not $env:ORGANIZATION) { throw 'SignPath is not set up yet. See docs/releasing.md, or choose "unsigned".' }
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Check that the tag matches the version
+        if: github.ref_type == 'tag'
+        run: |
+          $version = (Get-Content package.json | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_NAME -ne "v$version") { throw "The tag is $env:GITHUB_REF_NAME, but package.json says $version." }
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
