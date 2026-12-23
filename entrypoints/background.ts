@@ -45,7 +45,7 @@ import {
 } from '../lib/storage.js';
 import { gitSyncEnabled } from '../lib/git-sync-prefs.js';
 import { discoverHosts, probePort } from '../lib/discovery.js';
-import { resolveRoute, reconcileRegistry } from '../lib/routing.js';
+import { resolveRoute, reconcileRegistry, withRegistryNames } from '../lib/routing.js';
 import { hostRoot, pickHostForFolder, samePath } from '../lib/host-match.js';
 import { describeErrorResponse, relayFetchWithRepair } from '../lib/relay.js';
 import type { RelayDeps } from '../lib/relay.js';
@@ -86,17 +86,15 @@ type RefreshResponse = SfxResponse<{ count: number; hosts: string[] }>;
  *  - SW wake events (onStartup, onInstalled)
  */
 async function refreshHosts(): Promise<HostEntry[]> {
-  // Re-read storage at handler top (Pitfall 1 — no module-level cache)
-  const [persisted, tokens] = await Promise.all([
-    sfxRegistry.getValue(),
-    sfxTokens.getValue(),
-  ]);
+  return saveDiscovered(await discoverHosts());
+}
 
-  const discovered = await discoverHosts();
-  const merged = reconcileRegistry(persisted, discovered, tokens);
-
-  await sfxRegistry.setValue(merged);
-  return discovered;
+/** Merge discovered hosts into the registry; returns them under their registry names. */
+async function saveDiscovered(discovered: HostEntry[]): Promise<HostEntry[]> {
+  const [registry, tokens] = await Promise.all([sfxRegistry.getValue(), sfxTokens.getValue()]);
+  const named = withRegistryNames(registry, discovered);
+  await sfxRegistry.setValue(reconcileRegistry(registry, named, tokens));
+  return named;
 }
 
 // ---------------------------------------------------------------------------
@@ -413,10 +411,7 @@ async function handleSetRoute(
 const relayDeps: RelayDeps = {
   fetchImpl: fetch,
   discover: discoverHosts,
-  saveDiscovered: async (discovered) => {
-    const [registry, tokens] = await Promise.all([sfxRegistry.getValue(), sfxTokens.getValue()]);
-    await sfxRegistry.setValue(reconcileRegistry(registry, discovered, tokens));
-  },
+  saveDiscovered,
   loadTokens: () => sfxTokens.getValue(),
   fetchToken: async (host) => {
     const root = hostRoot(host);
@@ -775,7 +770,6 @@ function fetchTokenViaNative(
         }
 
         const { token } = r;
-        const name = liveHost?.name ?? r.name;
         const port = liveHost?.port ?? (typeof r.port === 'number' ? r.port : 0);
         const notesDir = liveHost?.notesDir ?? (typeof r.notesDir === 'string' ? r.notesDir : '');
 
@@ -786,8 +780,11 @@ function fetchTokenViaNative(
         ]);
 
         // Persist — same shape as handleAddHost (ONB-02 / PATTERNS sfxTokens pattern)
-        tokens[name] = token;
         const knownRoot = liveHost?.root ?? root;
+        // The native host only knows the folder's own name, which another project may hold.
+        const name = liveHost?.name ??
+          withRegistryNames(registry, [{ name: r.name, port, notesDir, origins: [], token, root: knownRoot }])[0].name;
+        tokens[name] = token;
         registry[name] = {
           name,
           port,
@@ -901,14 +898,10 @@ async function connectFoundHost(
   found: HostEntry,
   root: string
 ): Promise<{ ok: true; name: string; port: number } | { ok: false; error: string }> {
-  const [persisted, tokens] = await Promise.all([
-    sfxRegistry.getValue(),
-    sfxTokens.getValue(),
-  ]);
-  await sfxRegistry.setValue(reconcileRegistry(persisted, [found], tokens));
+  const [named] = await saveDiscovered([found]);
 
   // fetchTokenViaNative handles registry/token persistence and recordRecent.
-  const tok = await fetchTokenViaNative(root, found);
+  const tok = await fetchTokenViaNative(root, named);
   if (!tok.ok) return tok;
   return { ok: true, name: tok.name, port: tok.port };
 }
@@ -1093,9 +1086,9 @@ async function handleAddHost(
     return { ok: false, error: 'Invalid port' };
   }
 
-  let host: HostEntry;
+  let probed: HostEntry;
   try {
-    host = await probePort(port);
+    probed = await probePort(port);
   } catch {
     return { ok: false, error: 'No stikfix host responding on port ' + port };
   }
@@ -1106,6 +1099,7 @@ async function handleAddHost(
     sfxTokens.getValue(),
   ]);
 
+  const [host] = withRegistryNames(registry, [probed]);
   registry[host.name] = { ...host, token: tokens[host.name] ?? null };
   await sfxRegistry.setValue(registry);
 

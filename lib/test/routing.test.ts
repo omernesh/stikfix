@@ -12,7 +12,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveRoute, reconcileRegistry } from '../routing.js';
+import { resolveRoute, reconcileRegistry, withRegistryNames } from '../routing.js';
 import type { HostEntry, StorageState } from '../types.js';
 
 // ---------------------------------------------------------------------------
@@ -268,5 +268,24 @@ describe('reconcileRegistry', () => {
 
     const result = reconcileRegistry(persisted, discovered, {});
     assert.strictEqual(result['proj-new'].token, null);
+  });
+});
+
+describe('withRegistryNames', () => {
+  const at = (name: string, root: string, port = 39240) => makeEntry({ name, port, root, notesDir: `${root}/notes` });
+  const names = (registry: Record<string, HostEntry>, ...hosts: HostEntry[]) =>
+    withRegistryNames(registry, hosts).map((h) => h.name);
+
+  test('one name per folder, stable however often it is discovered', () => {
+    const [a, b, c] = [at('app', '/a/app'), at('app', '/b/app'), at('app', '/x/b/app')];
+    assert.deepStrictEqual(names({}, a, b, c), ['app', 'app (b)', 'app (/x/b/app)']);
+    const registry = reconcileRegistry({}, [a, b, c], {});
+    assert.deepStrictEqual(names(registry, c, b, a), ['app (/x/b/app)', 'app (b)', 'app']);
+    assert.deepStrictEqual(names(registry, ...withRegistryNames(registry, [b])), ['app (b)']);
+  });
+
+  test('unchanged for the usual case and for entries without a known folder', () => {
+    assert.deepStrictEqual(names({ app: at('app', '/a/app') }, at('app', '/a/app', 39250)), ['app']);
+    assert.deepStrictEqual(names({ app: makeEntry({ name: 'app', port: 1, notesDir: '' }) }, at('app', '/a/app')), ['app']);
   });
 });

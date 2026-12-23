@@ -5,6 +5,8 @@
  * and are fully unit-testable with node:test without any Chrome API.
  */
 
+import { hostRoot, samePath } from './host-match.js';
+import { basenameOf, rootFromNotesDir as parentOf } from './path-utils.js';
 import type { HostEntry, StorageState } from './types.js';
 
 // ---------------------------------------------------------------------------
@@ -71,6 +73,40 @@ export function resolveRoute(
 }
 
 // ---------------------------------------------------------------------------
+// withRegistryNames — one name per project folder
+// ---------------------------------------------------------------------------
+
+/**
+ * Give each discovered host the name the extension knows its project by.
+ *
+ * A host's own name is usually just its folder's name, so D:\\a\\app and D:\\b\\app
+ * are both "app". Routes and tokens are stored by name; letting the second one
+ * take over the name would send the first one's notes to it. A known folder keeps
+ * its name; a newcomer whose name is taken becomes "app (b)".
+ */
+export function withRegistryNames(
+  registry: Record<string, HostEntry>,
+  discovered: HostEntry[],
+): HostEntry[] {
+  const known: Record<string, HostEntry> = { ...registry };
+  return discovered.map((host) => {
+    const root = hostRoot(host);
+    const isFree = (name: string) => {
+      const owner = known[name] && hostRoot(known[name]);
+      return !owner || !root || samePath(owner, root);
+    };
+    // Its own name first, so a host restarted with another --name is found under it.
+    const name =
+      (isFree(host.name) ? host.name : undefined) ??
+      Object.keys(known).find((n) => samePath(hostRoot(known[n]), root)) ??
+      [`${host.name} (${basenameOf(parentOf(root))})`].find(isFree) ??
+      `${host.name} (${root})`;
+    known[name] = { ...host, name };
+    return known[name];
+  });
+}
+
+// ---------------------------------------------------------------------------
 // reconcileRegistry — EXT-10 name+origin re-bind on SW wake
 // ---------------------------------------------------------------------------
 
@@ -78,6 +114,7 @@ export function resolveRoute(
  * Merge a fresh discovery result into the persisted registry.
  *
  * Rules:
+ *  - Hosts are named by withRegistryNames, so a namesake never replaces a project.
  *  - A discovered host with the same name REPLACES the persisted entry's
  *    port/origins/notesDir (the host may have restarted on a new port).
  *  - The persisted/user-entered token is PRESERVED from `tokens[name]`,
@@ -88,15 +125,16 @@ export function resolveRoute(
  *    port is reset to 0: sending there would reach the wrong project.
  *
  * @param persisted - The current registry from storage (name → HostEntry).
- * @param discovered - Fresh HostEntry list from discoverHosts().
+ * @param found - Fresh HostEntry list from discoverHosts().
  * @param tokens    - The sfxTokens map (name → token string) from storage.
  * @returns         A new registry record (does not mutate inputs).
  */
 export function reconcileRegistry(
   persisted: Record<string, HostEntry>,
-  discovered: HostEntry[],
+  found: HostEntry[],
   tokens: Record<string, string>
 ): Record<string, HostEntry> {
+  const discovered = withRegistryNames(persisted, found);
   const result: Record<string, HostEntry> = { ...persisted };
   const livePorts = new Set(discovered.map((h) => h.port));
   const liveNames = new Set(discovered.map((h) => h.name));
