@@ -79,15 +79,17 @@ stikfix keeps itself current with **no reinstalling by hand**:
 The **system-tray icon** is also your at-a-glance host status: green when the host is running, and its menu lets you open the notes folder, stop the host, or apply a pending update.
 
 > **On 1.7.1 or older?** Run the latest `stikfix-setup-<version>.exe` once, or click the update in the tray icon. The extension got a new ID, so the old one can't update itself. Your notes stay where they are; see the [changelog](CHANGELOG.md) for the few settings to set again.
+>
+> **Moving from the installer to the developer path?** The order matters: stop the host in the tray icon, uninstall stikfix in Windows, and only then run `npx --yes stikfix@latest init`. The other way round, the uninstaller removes what `init` has just set up.
 
 ### Developer path (macOS, Linux, or from source on Windows)
 
-Everything the Windows installer automates above, you can also do by hand — this is the path for macOS/Linux, or for building and loading the extension from source.
+Everything the Windows installer automates above, you can also do by hand — this is the path for macOS/Linux, for Windows PCs that block the installer, or for building and loading the extension from source.
 
 #### 1. Install the host (one command)
 
 ```bash
-npx stikfix init --root /path/to/your/project
+npx --yes stikfix@latest init --root /path/to/your/project
 ```
 
 This turnkey installer:
@@ -95,29 +97,23 @@ This turnkey installer:
 - registers the secure native-messaging host for **Chrome and Edge** (user-level, no admin rights),
 - writes a small config pointing at your project,
 - creates a **"Stikfix Host" launcher on your Desktop** so you can start the backend with a double-click — no terminal babysitting,
-- prints your stable **extension ID** (you never copy-paste a token).
+- puts the ready-built extension in **`stikfix-extension`** in your home folder.
 
-> **Keep it current:** re-run `npx --yes stikfix@latest init --root /path/to/your/project` anytime to update the host.
+> **Keep it current:** re-run `npx --yes stikfix@latest init --root /path/to/your/project` anytime to update the host and the extension. The loaded extension then reloads itself. Restart a running host afterwards; until then it stays on the old version.
 
-#### 2. Load the extension
+#### 2. Start the host
 
-On the developer path the extension is loaded **unpacked** (a Chrome Web Store listing is coming next — with the Windows installer, load the folder it installs instead, if your browser needs it):
+Double-click the **Stikfix Host** launcher on your Desktop. Double-clicking again is safe (it won't launch a second copy). The host listens on a port in the `39240–39260` range; the extension discovers it automatically.
+
+#### 3. Load the extension
 
 1. Open `chrome://extensions` (or `edge://extensions`).
-2. Turn on **Developer mode**.
-3. Click **Load unpacked** and pick the **`.output/chrome-mv3/`** folder from this repo.
+2. Turn on **Developer mode**, and leave it on.
+3. Click **Load unpacked** and pick the **`stikfix-extension`** folder in your home folder. If you build from source, pick `.output/chrome-mv3/` in this repo instead (see [Development](#development)).
 
-The loaded ID matches what the installer printed — nothing to type. (Building `.output/chrome-mv3/` from source is covered under [Development](#development).)
+With the host running, the extension pairs with it by itself. If it didn't, open the stikfix popup and click **Pair with host**. You never see or paste a token.
 
-#### 3. Start the backend
-
-Double-click the **Stikfix Host** launcher on your Desktop. That's it — no commands, and double-clicking again is safe (it won't launch a second copy). The host listens on a port in the `39240–39260` range; the extension discovers it automatically.
-
-#### 4. Pair in one click
-
-Open the stikfix popup in your toolbar and hit **Pair with host**. The token is handed over automatically through the OS native-messaging channel — you never see it, never paste it. Pair once and it stays paired, even after restarts.
-
-#### 5. Drop a note
+#### 4. Drop a note
 
 Open your app, click **Enter Review Mode**, and start dropping notes. The first note on a new site opens an **OS folder picker** so you can choose where that origin's notes live; it's remembered after that. When you're ready, tell your AI agent **"read my notes."**
 
@@ -132,7 +128,7 @@ Open your app, click **Enter Review Mode**, and start dropping notes. The first 
 - **Notes panel** — a chip-toggled list of every note: counts by status, filter chips, text search, and click-to-jump that scrolls right to the pin. Flip **All pages** to browse every note across the project, not just the current page.
 - **Live updates** — while Review Mode is on, pins and the panel refresh on their own (~4s, only when the tab is visible) as the agent writes replies and resolves notes. No manual reload.
 - **Per-origin project routing** — the first note on a new site opens an OS folder picker; after that, every tab routes to the right project's `notes/` folder automatically. No per-note picking.
-- **Cross-browser host** — one `npx stikfix init` registers Chrome and Edge in a single pass. On Windows, the one-click installer does this (and the browser-side install) for you.
+- **Cross-browser host** — one `npx --yes stikfix@latest init` registers Chrome and Edge in a single pass. On Windows, the one-click installer does this (and the browser-side install) for you.
 - **Self-updating** — the browser extension updates itself, never while a note is open; the Windows host checks GitHub and offers a **SHA-256-verified, one-click update** from its system-tray icon (which also shows live running/stopped status). See [Staying up to date](#staying-up-to-date).
 - **The `review-notes` AI skill** — the portable agent half of the loop (see below).
 
@@ -142,7 +138,7 @@ Every note becomes a markdown file in your project's `notes/` folder, named `<se
 
 The **review-notes** skill is the agent half of the loop. It works through your unread notes in serial order, applies each fix, then writes a short **`reply`** into the note and marks it **`resolved`** (the pin turns green ✓ on the page). Re-running is always idempotent — resolved, flagged, and archived notes are skipped.
 
-**Claude Code:** installation is now **automatic** — both the Windows installer's "Install the review-notes skill for Claude Code" task and `npx stikfix init` drop the skill into the user-level `~/.claude/skills/review-notes/SKILL.md`, so it's available in *every* Claude Code project with no manual copy. Pass `npx stikfix init --no-skill` to skip it; `npx stikfix uninstall` removes it.
+**Claude Code:** installation is now **automatic** — both the Windows installer's "Install the review-notes skill for Claude Code" task and `npx --yes stikfix@latest init` drop the skill into the user-level `~/.claude/skills/review-notes/SKILL.md`, so it's available in *every* Claude Code project with no manual copy. Pass `npx --yes stikfix@latest init --no-skill` to skip it; `npx --yes stikfix@latest uninstall` removes it.
 
 Fallbacks (both optional):
 
@@ -260,10 +256,10 @@ Useful scripts:
 **Removing stikfix:**
 
 ```bash
-npx stikfix uninstall
+npx --yes stikfix@latest uninstall
 ```
 
-This removes the native-messaging manifest, the desktop launcher, and the local config — no leftovers.
+Stop the host first. This removes the native-messaging manifest, the launcher, autostart, the local config, the review-notes skill and the `stikfix-extension` folder. Then remove stikfix on the extensions page of your browser. Your notes stay. A launcher on a Desktop that OneDrive manages, or an empty folder, may be left over.
 
 ### Architecture (one-liner)
 
