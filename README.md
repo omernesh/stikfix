@@ -278,6 +278,17 @@ Pairing rides a separate OS-level native-messaging channel so the token never to
 
 TypeScript ES modules both halves. Extension built with [WXT](https://wxt.dev) (Vite, MV3) — vanilla DOM in a shadow root, [`@medv/finder`](https://github.com/antonmedv/finder) for selectors, [`interactjs`](https://interactjs.io) for drag + marquee, native `chrome.tabs.captureVisibleTab` + canvas crop for screenshots. The host is Node built-ins only plus [`yaml`](https://eemeli.org/yaml/) for safe frontmatter.
 
+## Code signing policy
+
+Windows releases are not signed yet. We plan to use SignPath Foundation, and this policy applies from the first signed release:
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- **Committers, reviewers and approvers:** [Omer Nesher](https://github.com/omernesh)
+- **What is signed:** the installer, its uninstaller and `stikfix-host.exe`, built from this repository by [GitHub Actions](.github/workflows/windows-build.yml). Each release is approved by hand.
+- **Privacy:** see the [privacy policy](store/privacy-policy.md). In short, stikfix checks GitHub for new versions, and sends your notes to your own git remote only if you turn that on. It transfers nothing else to other systems.
+- **Uninstalling:** in the Windows settings. This also removes the browser policy that setup adds.
+
 ## License & provenance
 
 MIT © 2026 Omer Nesher. See [LICENSE](./LICENSE).

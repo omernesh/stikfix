@@ -18,6 +18,10 @@ AppName=Stikfix
 AppVerName=Stikfix {#AppVersion}
 AppVersion={#AppVersion}
 AppPublisher=Omer Nesher
+VersionInfoVersion={#AppVersion}
+VersionInfoProductName=Stikfix
+VersionInfoProductTextVersion={#AppVersion}
+InfoBeforeFile=before-install.txt
 DefaultDirName={autopf}\Stikfix
 DisableProgramGroupPage=yes
 PrivilegesRequired=admin
@@ -27,6 +31,12 @@ SetupIconFile=..\public\icon\stikfix.ico
 UninstallDisplayIcon={app}\stikfix-host.exe
 OutputDir=..\dist\installer
 OutputBaseFilename=stikfix-setup-{#AppVersion}
+; The uninstaller, and the copy of itself that setup runs from a temporary folder, are signed
+; apart from setup itself: see scripts/build-installer.mjs.
+#ifdef SignedUninstaller
+SignedUninstaller=yes
+SignedUninstallerDir=..\dist\uninstaller
+#endif
 Compression=lzma2
 SolidCompression=yes
 
@@ -48,8 +58,7 @@ Name: "claudeskill"; Description: "Install the review-notes skill for Claude Cod
 
 [Files]
 Source: "..\dist\sea\stikfix-host.exe"; DestDir: "{app}"; Components: host; Flags: ignoreversion
-Source: "..\dist\crx\stikfix.crx";      DestDir: "{app}"; Components: ext;  Flags: ignoreversion
-; The same extension as a folder, for browsers that refuse the policy install. The
+; The extension as a folder, for browsers that refuse the policy install. The
 ; extension reloads itself when an update replaces these files.
 Source: "..\.output\chrome-mv3\*";    DestDir: "{app}\extension"; Components: ext; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\public\icon\stikfix.ico";   DestDir: "{app}"; Flags: ignoreversion
@@ -61,6 +70,8 @@ Source: "..\skill\SKILL.md";            DestDir: "{%USERPROFILE}\.claude\skills\
 [InstallDelete]
 ; Built file names change between versions.
 Type: filesandordirs; Name: "{app}\extension"
+; Shipped up to 1.7.1, but nothing used it: browsers download the extension.
+Type: files; Name: "{app}\stikfix.crx"
 
 [Icons]
 Name: "{group}\Stikfix Host";         Filename: "{sys}\wscript.exe"; Parameters: "//Nologo ""{%USERPROFILE}\.local\share\stikfix\stikfix-host.vbs"""; IconFilename: "{app}\stikfix.ico"

@@ -1,13 +1,27 @@
 // Build the Stikfix Windows installer end-to-end.
 // 1) build extension + host, 2) SEA host binary, 3) crx + update.xml,
 // 4) assert artifacts, 5) compile installer with ISCC, 6) assert + report.
+//
+// The signed build (.github/workflows/windows-build.yml) needs it in steps:
+//   --prepare-uninstaller  only write the uninstaller to dist/uninstaller, to be signed
+//   --signed-uninstaller   use the signed uninstaller from there
+//   --skip-build           use the extension and host that are already built
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, '..');
+
+const { values: options } = parseArgs({
+  options: {
+    'prepare-uninstaller': { type: 'boolean', default: false },
+    'signed-uninstaller': { type: 'boolean', default: false },
+    'skip-build': { type: 'boolean', default: false },
+  },
+});
 
 function log(msg) {
   console.log(`[build-installer] ${msg}`);
@@ -33,15 +47,19 @@ function runNpm(script) {
 }
 
 // 2) Build steps in order, fail fast.
-for (const script of ['build', 'build:sea', 'pack:crx', 'gen:update-xml']) {
-  runNpm(script);
+if (!options['skip-build']) {
+  for (const script of ['build', 'build:sea', 'pack:crx', 'gen:update-xml']) {
+    runNpm(script);
+  }
 }
 
 // 3) Assert required artifacts exist and are non-empty.
 const artifacts = [
   join(repoRoot, 'dist', 'sea', 'stikfix-host.exe'),
-  join(repoRoot, 'dist', 'crx', 'stikfix.crx'),
-  join(repoRoot, 'dist', 'crx', 'update.xml'),
+  join(repoRoot, '.output', 'chrome-mv3', 'manifest.json'),
+  ...(options['skip-build']
+    ? []
+    : [join(repoRoot, 'dist', 'crx', 'stikfix.crx'), join(repoRoot, 'dist', 'crx', 'update.xml')]),
 ];
 for (const a of artifacts) {
   if (!existsSync(a)) fail(`missing artifact: ${a}`);
@@ -79,6 +97,23 @@ if (!existsSync(issPath)) fail(`missing installer script: ${issPath}`);
 
 const extId = readFileSync(join(repoRoot, '.keys', 'extension-id.txt'), 'utf8').trim();
 const defines = [`/DAppVersion=${version}`, `/DExtId=${extId}`];
+const uninstallerDir = join(repoRoot, 'dist', 'uninstaller');
+if (options['prepare-uninstaller']) {
+  // Inno Setup writes the uninstaller here and then stops, because it isn't signed yet.
+  rmSync(uninstallerDir, { recursive: true, force: true });
+  mkdirSync(uninstallerDir, { recursive: true });
+  try {
+    execFileSync(iscc, [...defines, '/DSignedUninstaller', issPath], { cwd: repoRoot, stdio: 'inherit' });
+  } catch {
+    // Expected; the file is what counts.
+  }
+  const files = readdirSync(uninstallerDir);
+  if (files.length !== 1) fail(`expected one uninstaller in ${uninstallerDir}, found: ${files.join(', ') || 'none'}`);
+  log(`uninstaller to sign: ${join(uninstallerDir, files[0])}`);
+  process.exit(0);
+}
+if (options['signed-uninstaller']) defines.push('/DSignedUninstaller');
+
 log(`compiling: ${iscc} ${defines.join(' ')} ${issPath}`);
 execFileSync(iscc, [...defines, issPath], { cwd: repoRoot, stdio: 'inherit' });
 

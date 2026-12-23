@@ -21,8 +21,8 @@ Looked up on 2026-12-23. Check prices and conditions again before choosing.
 
 An EV certificate costs $400 or more a year and, [according to Microsoft](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options), no longer avoids the SmartScreen warning from the first day.
 
-**Suggestion:** apply to SignPath Foundation first. It is free and stikfix is MIT-licensed. The release build would have to move from a PC to CI, and SignPath would be shown as the publisher.
+**Choice:** SignPath Foundation. It is free and stikfix is MIT-licensed. The [Windows build](../.github/workflows/windows-build.yml) is ready for it; [releasing](releasing.md) describes the set-up and each release.
 
-Whichever is chosen, sign `stikfix-host.exe` before the installer is built, then the installer, and only then create `latest.json`, because that file holds the installer's checksum.
+One condition may be a problem: `stikfix-host.exe` is Node.js with our code added, and SignPath signs changed versions of other projects' programs only under conditions. If they don't accept that, the installer can ship Node's own signed `node.exe` with our code beside it.
 
 Sources on Smart App Control: [overview](https://learn.microsoft.com/en-us/windows/apps/develop/smart-app-control/overview), [code signing](https://learn.microsoft.com/en-us/windows/apps/develop/smart-app-control/code-signing-for-smart-app-control).

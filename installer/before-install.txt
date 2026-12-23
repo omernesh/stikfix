@@ -1,0 +1,15 @@
+What this setup changes on your PC
+
+- Installs the Stikfix host, a small program that saves your notes as files. It only accepts connections from this PC.
+- Adds a browser policy for Chrome, Edge and Brave, for the ones you select. The policy makes the browser install the Stikfix extension and keep it updated. The browser will then say that it is managed by your organization, and the extension can't be removed from inside the browser.
+- Registers the host with those browsers for your Windows account.
+- If you leave the options selected: starts the host when you sign in, adds a desktop shortcut, and installs a skill for Claude Code in your user folder.
+
+Privacy
+
+Stikfix sends nothing about you or your notes to us or anyone else. It checks GitHub for new versions. If you turn on "Sync notes to git", your notes go to your own project's git remote.
+https://github.com/omernesh/stikfix/blob/main/store/privacy-policy.md
+
+To undo everything
+
+Uninstall Stikfix in the Windows settings. This also removes the browser policy. Your notes are kept.
