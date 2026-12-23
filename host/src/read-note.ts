@@ -42,6 +42,41 @@ export interface PinDescriptor {
 }
 
 // ---------------------------------------------------------------------------
+// Note parsing
+// ---------------------------------------------------------------------------
+
+/**
+ * Split a note into frontmatter and body, or return null when it is not a note.
+ *
+ * Notes are edited by agents and synced through git, so tolerate CRLF line
+ * endings and never throw on broken YAML: one bad file must not hide every pin.
+ */
+function parseNote(content: string): { fm: Record<string, unknown>; body: string } | null {
+  const text = content.replace(/\r\n/g, '\n');
+  const match = text.match(/^---\n([\s\S]*?)\n---(?:\n|$)/);
+  if (!match) return null;
+  let fm: unknown;
+  try {
+    fm = yamlParse(match[1]);
+  } catch {
+    return null;
+  }
+  if (!fm || typeof fm !== 'object' || Array.isArray(fm)) return null;
+  return { fm: fm as Record<string, unknown>, body: text.slice(match[0].length) };
+}
+
+/**
+ * Split a body into the developer's comment and the sections the host generated
+ * after it (see buildNoteBody). The markers include the line that always follows
+ * each heading, so a comment that merely uses the same heading is not cut.
+ */
+function splitBody(body: string): { comment: string; generated: string } {
+  const at = body.search(/(?:^|\n)(?:## Element context\n+- \*\*Selector:\*\*|### Screenshots\n+!\[)/);
+  if (at < 0) return { comment: body.trim(), generated: '' };
+  return { comment: body.slice(0, at).trim(), generated: body.slice(at).trimStart() };
+}
+
+// ---------------------------------------------------------------------------
 // resolveSerialFile — find a note file by its leading 4-digit serial
 // ---------------------------------------------------------------------------
 
@@ -76,7 +111,7 @@ export function resolveSerialFile(notesDir: string, serial: string): string | nu
  * `status === 'read'` skip apply identically in both modes — read notes are
  * never returned regardless of `allUrls`.
  *
- * Serial is extracted from filename.slice(0,4) — NEVER from fm['id'] which loses
+ * Serial is extracted from the filename — NEVER from fm['id'] which loses
  * zero-padding (RESEARCH.md Pitfall 7).
  *
  * CANONICAL: reads fm['note_position'] into the note_position descriptor field —
@@ -100,14 +135,10 @@ export function listAnnotations(
   const pins: PinDescriptor[] = [];
 
   for (const file of files) {
-    const serial = file.slice(0, 4); // leading 4-digit serial from filename
-    const content = readFileSync(join(notesDir, file), 'utf8');
-
-    // Extract YAML frontmatter block
-    const fmMatch = content.match(/^---\n([\s\S]*?)\n---/);
-    if (!fmMatch) continue;
-
-    const fm = yamlParse(fmMatch[1]) as Record<string, unknown>;
+    const serial = file.match(/^\d{4,}(?=-)/)?.[0] ?? file.slice(0, 4);
+    const note = parseNote(readFileSync(join(notesDir, file), 'utf8'));
+    if (!note) continue;
+    const { fm } = note;
 
     // Skip notes explicitly marked read in frontmatter (secondary signal —
     // catches an in-place status flip that did not rename the file).
@@ -120,9 +151,9 @@ export function listAnnotations(
     // listing (opts.allUrls) so notes from every page are returned.
     if (!opts?.allUrls && !matchesUrlPath(fm['url'], pageUrl)) continue;
 
-    // Extract first line of body as text
-    const bodyStart = content.indexOf('\n---', 3) + 4; // skip closing ---\n
-    const text = content.slice(bodyStart).trim().split('\n')[0] ?? '';
+    // The WHOLE comment, not its first line: the extension pre-fills its editor
+    // with this text, so anything left out here is deleted when the user saves.
+    const text = splitBody(note.body).comment;
 
     pins.push({
       serial,
@@ -148,8 +179,9 @@ export function listAnnotations(
 // ---------------------------------------------------------------------------
 
 /**
- * Rewrite the note body for the given serial. Preserves the YAML frontmatter block
- * (with status updated to 'unread') and any existing ### Screenshots section.
+ * Replace the developer's comment for the given serial. Preserves the YAML
+ * frontmatter (with status updated to 'unread') and the generated element
+ * context and screenshots sections.
  *
  * Throws {statusCode:404} when serial doesn't resolve.
  * Throws {statusCode:403} when resolved path fails isInsideDir guard (T-06-02).
@@ -169,26 +201,15 @@ export async function editNote(
     throw Object.assign(new Error('forbidden'), { statusCode: 403 });
   }
 
-  const content = await readFile(mdPath, 'utf8');
-
-  // Extract the complete frontmatter block (including --- delimiters)
-  const fmMatch = content.match(/^(---\n[\s\S]*?\n---)\n/);
-  if (!fmMatch) {
-    throw Object.assign(new Error('malformed note: no frontmatter'), { statusCode: 400 });
+  const note = parseNote(await readFile(mdPath, 'utf8'));
+  if (!note) {
+    throw Object.assign(new Error('malformed note: no valid frontmatter'), { statusCode: 400 });
   }
 
-  // Re-parse frontmatter to update status
-  const rawFm = fmMatch[1].replace(/^---\n/, '').replace(/\n---$/, '');
-  const fm = yamlParse(rawFm) as Record<string, unknown>;
-  fm['status'] = 'unread';
-  const newFmBlock = '---\n' + yamlStringify(fm) + '---\n';
-
-  // Extract existing body after frontmatter
-  const bodyAfterFm = content.slice(fmMatch[0].length);
-
-  // Preserve the ### Screenshots section if present (D-04 — preserve screenshots)
-  const screenshotSection = bodyAfterFm.match(/(### Screenshots[\s\S]*)$/)?.[1] ?? '';
-  const newBody = newComment + '\n' + (screenshotSection ? '\n' + screenshotSection : '');
+  note.fm['status'] = 'unread';
+  const newFmBlock = '---\n' + yamlStringify(note.fm) + '---\n';
+  const { generated } = splitBody(note.body);
+  const newBody = newComment + '\n' + (generated ? '\n' + generated : '');
 
   await writeFile(mdPath, newFmBlock + newBody, 'utf8');
 }
