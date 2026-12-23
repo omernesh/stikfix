@@ -55,6 +55,10 @@ you run this skill.
   git add -- notes/ && git commit -m "stikfix: resolve NNNN" && git push
   ```
 
+  `git push` also publishes any other unpushed commits on the branch. If
+  `git log @{u}..HEAD -- . ':(exclude)notes'` lists some, commit but do not push:
+  the notes are pushed with the next captured note, or when the owner pushes.
+
   Treat this as best-effort: if the push fails (no network, no remote,
   auth issue), leave the change committed locally and mention it in your
   summary rather than retrying repeatedly. In pure local mode (no git-sync)

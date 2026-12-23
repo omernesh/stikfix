@@ -10,6 +10,8 @@ import { describe, before, after, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, existsSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
+import { gitSyncNote } from '../src/git-sync.js';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createHostServer } from '../src/server.js';
@@ -900,6 +902,68 @@ describe('D-04: optional targetDir on annotation endpoints (09-05)', () => {
     page: { url: 'http://localhost:5173/td', title: 'TargetDir Test' },
     viewport: { width: 1280, height: 800, devicePixelRatio: 1 },
     ...(targetDir !== undefined ? { targetDir } : {}),
+  });
+
+  it("sync stays in the folder it was asked for; /git-status reports that folder's last sync", async () => {
+    const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: 'pipe' }).trim();
+    const status = async (dir?: string) => {
+      const query = dir ? `?targetDir=${encodeURIComponent(dir)}` : '';
+      const res = await fetch(`${fixture.baseUrl}/git-status${query}`, { headers: { 'X-Stikfix-Token': TEST_TOKEN } });
+      assert.equal(res.status, 200);
+      return await res.json() as { gitRepo: boolean; gitSyncStatus: { ok: boolean; error?: string } | null };
+    };
+    const send = async (extra: object) => {
+      const res = await fetch(`${fixture.baseUrl}/annotation`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Stikfix-Token': TEST_TOKEN },
+        body: JSON.stringify({ ...freePayload('sync', repoB), ...extra }),
+      });
+      return await res.json() as { ok: boolean; syncError?: string };
+    };
+    const repoB = mkdtempSync(join(tmpdir(), 'sfx-folder-b-'));
+    try {
+      assert.equal((await status(repoB)).gitRepo, false);
+      assert.equal(existsSync(join(repoB, 'notes')), false, 'asking creates nothing');
+      git(repoB, 'init', '-q');
+      git(repoB, 'config', 'user.name', 'b');
+      git(repoB, 'config', 'user.email', 'b@example.com');
+      git(repoB, 'commit', '-q', '--allow-empty', '-m', 'wip');
+
+      // --git-sync on the host covers the host's own project, not a chosen folder.
+      fixture.cfg.gitSync = true;
+      await send({});
+      assert.deepEqual(await status(repoB), { ok: true, gitRepo: true, gitSyncStatus: null, privateFilesWarning: null });
+      assert.equal(git(repoB, 'log', '--format=%s'), 'wip');
+      fixture.cfg.gitSync = false;
+
+      // Switched on for this folder: runs here, and the failed push (no remote) is reported here.
+      await send({ gitSync: true });
+      for (let i = 0; i < 100 && !(await status(repoB)).gitSyncStatus; i++) await new Promise((r) => setTimeout(r, 50));
+      assert.match((await status(repoB)).gitSyncStatus?.error ?? '', /git push -u/);
+      assert.equal((await status()).gitSyncStatus, null, "the host's own project is unaffected");
+      assert.match((await send({ gitSync: true })).syncError ?? '', /git push -u/);
+
+      const noToken = await fetch(`${fixture.baseUrl}/git-status`);
+      assert.equal(noToken.status, 401);
+      // Let the last background sync finish before the folder goes away.
+      await gitSyncNote({ root: repoB, notesDir: join(repoB, 'notes'), serial: 9 });
+    } finally {
+      fixture.cfg.gitSync = false;
+      rmSync(repoB, { recursive: true, force: true });
+    }
+  });
+
+  it('a folder that is not a git repo: no error on the next Send', async () => {
+    for (let i = 0; i < 2; i++) {
+      const res = await fetch(`${fixture.baseUrl}/annotation`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Stikfix-Token': TEST_TOKEN },
+        body: JSON.stringify({ ...freePayload('plain', targetRoot), gitSync: true }),
+      });
+      assert.equal((await res.json() as { syncError?: string }).syncError, undefined);
+      await gitSyncNote({ root: targetRoot, notesDir: join(targetRoot, 'notes'), serial: 9 });
+    }
+    rmSync(join(targetRoot, 'notes'), { recursive: true, force: true });
   });
 
   it('(a) POST with valid targetDir writes under <targetDir>/notes and NOT under cfg.notesDir', async () => {

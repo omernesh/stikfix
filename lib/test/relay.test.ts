@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { relayFetchWithRepair, describeErrorResponse } from '../relay.js';
 import type { RelayDeps } from '../relay.js';
 import { findLiveHost, pickHostForFolder, samePath } from '../host-match.js';
+import { reconcileRegistry, withRegistryNames } from '../routing.js';
 import type { HostEntry } from '../types.js';
 
 function entry(name: string, port: number, root: string, token: string | null = null): HostEntry {
@@ -18,7 +19,7 @@ function entry(name: string, port: number, root: string, token: string | null = 
 }
 
 /** A world of running hosts: port → { entry, real token }. */
-function world(running: Array<{ host: HostEntry; realToken: string }>, tokens: Record<string, string> = {}) {
+function world(running: Array<{ host: HostEntry; realToken: string }>, tokens: Record<string, string> = {}, registry: Record<string, HostEntry> = {}) {
   const calls: Array<{ port: number; token: string; body: unknown }> = [];
   const pairedWith: string[] = [];
   let saved: HostEntry[] = [];
@@ -34,15 +35,18 @@ function world(running: Array<{ host: HostEntry; realToken: string }>, tokens: R
         : new Response(JSON.stringify({ ok: false, error: 'unauthorized' }), { status: 401 });
     }) as unknown as typeof fetch,
     discover: async () => running.map((r) => ({ ...r.host })),
-    saveDiscovered: async (d) => { saved = d; },
+    saveDiscovered: async (d) => {
+      registry = reconcileRegistry(registry, d, tokens);
+      return (saved = withRegistryNames(registry, d));
+    },
     loadTokens: async () => tokens,
     fetchToken: async (host) => {
       pairedWith.push(host.name);
-      const target = running.find((r) => r.host.name === host.name);
+      const target = running.find((r) => r.host.root === host.root);
       return target ? { ok: true, token: target.realToken } : { ok: false, error: 'no such host' };
     },
   };
-  return { deps, calls, pairedWith, saved: () => saved };
+  return { deps, calls, pairedWith, saved: () => saved, registry: () => registry };
 }
 
 const POST = { path: '/annotation', init: { method: 'POST', body: '{"comment":"hi"}' } };
@@ -76,6 +80,25 @@ describe('relayFetchWithRepair', () => {
     const w = world([{ host: b, realToken: 'tok-b' }], { b: 'tok-b' });
     await assert.rejects(relayFetchWithRepair(staleA, POST, w.deps), /host for "a" is not running/);
     assert.ok(w.calls.every((c) => c.token !== 'tok-b'), 'b must never receive an authorized request');
+  });
+
+  test('two projects with the same folder name: a note never lands in the other one, on any attempt', async () => {
+    const a = entry('app', 39240, 'D:\\a\\app', 'tok-a');
+    const b = entry('app', 39240, 'D:\\b\\app');
+    const w = world([{ host: b, realToken: 'tok-b' }], { app: 'tok-a' }, { app: a });
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await assert.rejects(relayFetchWithRepair(w.registry()['app'], POST, w.deps), /not running|unreachable/);
+    }
+    assert.ok(w.calls.every((c) => c.token !== 'tok-b'));
+    assert.deepStrictEqual(w.pairedWith, []);
+    assert.strictEqual(w.registry()['app'].root, 'D:\\a\\app', 'the stopped project keeps its name');
+    assert.strictEqual(w.registry()['app (b)'].port, 39240);
+
+    // b still works under its own entry, and a again once it is back.
+    const toB = await relayFetchWithRepair(w.registry()['app (b)'], POST, w.deps);
+    assert.strictEqual(toB.status, 200);
+    const back = world([{ host: { ...a, port: 39241 }, realToken: 'tok-a' }], { app: 'tok-a' }, w.registry());
+    assert.strictEqual((await relayFetchWithRepair(back.registry()['app'], POST, back.deps)).status, 200);
   });
 
   test('stale token on the right host: re-pairs with that host and retries once', async () => {
@@ -152,5 +175,12 @@ describe('host matching', () => {
     const live = [entry('renamed', 39240, '/p/a')];
     assert.strictEqual(findLiveHost(live, entry('a', 39240, '/p/a'))?.name, 'renamed');
     assert.strictEqual(findLiveHost(live, entry('z', 39240, '/p/z')), null);
+  });
+
+  test('findLiveHost: the name counts only while a folder is unknown', () => {
+    const live = [entry('app', 39240, '/b/app')];
+    assert.strictEqual(findLiveHost(live, entry('app', 39240, '/a/app')), null);
+    const unknown = { name: 'app', port: 39240, notesDir: '', origins: [], token: null };
+    assert.strictEqual(findLiveHost(live, unknown), live[0]);
   });
 });
