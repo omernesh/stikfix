@@ -28,7 +28,7 @@ import { parseArgs } from 'node:util';
 
 import { committedFilesAdvice, committedPrivateFiles } from './private-files.js';
 import { nativeManifestPath } from './bootstrap/register.js';
-import { STABLE_EXTENSION_ID } from './extension-id.js';
+import { RETIRED_EXTENSION_ID, STABLE_EXTENSION_ID } from './extension-id.js';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -383,18 +383,24 @@ function checkForcelistForBrowser(
 
   const suffix = FORCELIST_REG_KEY_SUFFIX[browser];
   const values = [...queryRegValuesAt(`HKLM\\${suffix}`), ...queryRegValuesAt(`HKCU\\${suffix}`)];
-  const match = values.find((v) => v.data.startsWith(`${extensionId};`));
+  const { status, line } = describeForcelist(values.map((v) => v.data), extensionId);
+  return { installed: true, status, line: `${BROWSER_LABEL[browser]}: ${line}` };
+}
 
-  if (match) {
-    const updateUrl = match.data.slice(extensionId.length + 1);
-    return { installed: true, status: 'pass', line: `${BROWSER_LABEL[browser]}: OK (update_url=${updateUrl})` };
+/** What one browser's force-install list says about stikfix. Pure, for tests. */
+export function describeForcelist(entries: string[], extensionId: string): { status: CheckStatus; line: string } {
+  const has = (id: string) => entries.find((entry) => entry.startsWith(`${id};`));
+  if (extensionId !== RETIRED_EXTENSION_ID && has(RETIRED_EXTENSION_ID)) {
+    return {
+      status: 'warn',
+      line: `the old extension (${RETIRED_EXTENSION_ID}) is still force-installed and gets no updates — run the latest installer`,
+    };
   }
-
-  return {
-    installed: true,
-    status: 'warn',
-    line: `${BROWSER_LABEL[browser]}: extension not force-installed for ${BROWSER_LABEL[browser]} — run the installer or load unpacked`,
-  };
+  const entry = has(extensionId);
+  if (!entry) {
+    return { status: 'warn', line: 'extension not force-installed — run the installer or load unpacked' };
+  }
+  return { status: 'pass', line: `OK (update_url=${entry.slice(extensionId.length + 1)})` };
 }
 
 function checkForcelistPolicy(plat: NodeJS.Platform, extensionId: string): { status: CheckStatus; detail: string } {

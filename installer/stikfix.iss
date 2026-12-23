@@ -4,7 +4,12 @@
   #define AppVersion "0.0.0"
 #endif
 
-#define ExtId "ccdfmbhdcafhmnnnfjpbhgebfkfgjgca"
+; The ID comes from .keys/extension-id.txt: /DExtId=<id>, also set by the orchestrator.
+#ifndef ExtId
+  #error ExtId is not set. Build with: npm run build:installer
+#endif
+; The ID up to 1.7.1. Browsers treat it as a different extension; it must not stay beside the new one.
+#define RetiredExtId "ccdfmbhdcafhmnnnfjpbhgebfkfgjgca"
 #define UpdateUrl "https://github.com/omernesh/stikfix/releases/latest/download/update.xml"
 
 [Setup]
@@ -212,13 +217,20 @@ begin
 end;
 
 { Write the force-install policy value without clobbering unrelated entries. }
+function IsEntryFor(const Data, Id: String): Boolean;
+begin
+  Result := Copy(Data, 1, Length(Id) + 1) = Id + ';';
+end;
+
+{ Force-install our extension. The entry of the retired ID is overwritten in place, so
+  the numbering of the list keeps no gap. }
 procedure WriteForcelistPolicy(RootKey: Integer; const SubKey: String);
 var
   Names: TArrayOfString;
-  I, N, MaxN, Code: Integer;
-  ExistingData, NamePrefix, NewData: String;
+  I, MaxN, Code: Integer;
+  Data, NewData: String;
+  Listed: Boolean;
 begin
-  NamePrefix := '{#ExtId}' + ';';
   NewData := '{#ExtId}' + ';' + '{#UpdateUrl}';
 
   { Ensure the key exists. }
@@ -231,45 +243,50 @@ begin
   end;
 
   MaxN := 0;
+  Listed := False;
   if RegGetValueNames(RootKey, SubKey, Names) then
   begin
     for I := 0 to GetArrayLength(Names) - 1 do
     begin
-      if RegQueryStringValue(RootKey, SubKey, Names[I], ExistingData) then
-      begin
-        { Idempotent: our extension is already force-listed. }
-        if (Length(ExistingData) >= Length(NamePrefix))
-          and (Copy(ExistingData, 1, Length(NamePrefix)) = NamePrefix) then
-          Exit;
-      end;
-      { Track the max integer-named value. }
       Code := StrToIntDef(Names[I], -1);
       if Code > MaxN then
         MaxN := Code;
+      if RegQueryStringValue(RootKey, SubKey, Names[I], Data) and IsEntryFor(Data, '{#ExtId}') then
+        Listed := True;
+    end;
+    for I := 0 to GetArrayLength(Names) - 1 do
+    begin
+      if (not Listed) and RegQueryStringValue(RootKey, SubKey, Names[I], Data)
+        and IsEntryFor(Data, '{#RetiredExtId}') then
+        Listed := RegWriteStringValue(RootKey, SubKey, Names[I], NewData);
     end;
   end;
 
-  N := MaxN + 1;
-  RegWriteStringValue(RootKey, SubKey, IntToStr(N), NewData);
+  if not Listed then
+    RegWriteStringValue(RootKey, SubKey, IntToStr(MaxN + 1), NewData);
 end;
 
-{ Versions up to 1.7.1 carry no update URL of their own, so the browser never
-  updates them: the URL in the forcelist is only used for the first install.
-  This makes the browser use that URL for updates too. }
-procedure WriteUpdateOverride(RootKey: Integer; const PolicyKey: String);
+{ Remove the entry of one extension ID and leave everything else in the list. }
+procedure RemoveForcelistEntry(RootKey: Integer; const SubKey, Id: String);
+var
+  Names: TArrayOfString;
+  I: Integer;
+  Data: String;
 begin
-  { ExtensionSettings can also be one JSON value, set by an administrator. A key of
-    the same name would compete with it, so leave that setup alone. }
-  if RegValueExists(RootKey, PolicyKey, 'ExtensionSettings') then
+  if not RegGetValueNames(RootKey, SubKey, Names) then
     Exit;
-  RegWriteDWordValue(RootKey, PolicyKey + '\ExtensionSettings\{#ExtId}', 'override_update_url', 1);
+  for I := 0 to GetArrayLength(Names) - 1 do
+  begin
+    if RegQueryStringValue(RootKey, SubKey, Names[I], Data) and IsEntryFor(Data, Id) then
+      RegDeleteValue(RootKey, SubKey, Names[I]);
+  end;
 end;
 
-procedure RemoveUpdateOverride(RootKey: Integer; const PolicyKey: String);
+procedure RemoveFromAllBrowsers(const Id: String);
 begin
-  RegDeleteValue(RootKey, PolicyKey + '\ExtensionSettings\{#ExtId}', 'override_update_url');
-  RegDeleteKeyIfEmpty(RootKey, PolicyKey + '\ExtensionSettings\{#ExtId}');
-  RegDeleteKeyIfEmpty(RootKey, PolicyKey + '\ExtensionSettings');
+  RemoveForcelistEntry(HKLM, 'Software\Policies\Google\Chrome\ExtensionInstallForcelist', Id);
+  RemoveForcelistEntry(HKLM, 'Software\Policies\Microsoft\Edge\ExtensionInstallForcelist', Id);
+  RemoveForcelistEntry(HKLM, 'Software\Policies\BraveSoftware\Brave\ExtensionInstallForcelist', Id);
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -280,56 +297,22 @@ begin
       default (RegWriteStringValue creates the key/value implicitly). }
     RegWriteStringValue(HKLM, 'Software\Stikfix', 'NotesRoot', GetNotesRoot(''));
     if WizardIsComponentSelected('ext\chrome') and ChromeInstalled() then
-    begin
       WriteForcelistPolicy(HKLM, 'Software\Policies\Google\Chrome\ExtensionInstallForcelist');
-      WriteUpdateOverride(HKLM, 'Software\Policies\Google\Chrome');
-    end;
     if WizardIsComponentSelected('ext\edge') and EdgeInstalled() then
-    begin
       WriteForcelistPolicy(HKLM, 'Software\Policies\Microsoft\Edge\ExtensionInstallForcelist');
-      WriteUpdateOverride(HKLM, 'Software\Policies\Microsoft\Edge');
-    end;
     if WizardIsComponentSelected('ext\brave') and BraveInstalled() then
-    begin
       WriteForcelistPolicy(HKLM, 'Software\Policies\BraveSoftware\Brave\ExtensionInstallForcelist');
-      WriteUpdateOverride(HKLM, 'Software\Policies\BraveSoftware\Brave');
-    end;
+    { Also in browsers that were not selected this time. }
+    RemoveFromAllBrowsers('{#RetiredExtId}');
   end;
 end;
 
 { ---- Uninstall: remove ONLY our force-install policy values ---- }
-procedure RemoveOurForcelistPolicy(RootKey: Integer; const SubKey: String);
-var
-  Names: TArrayOfString;
-  I: Integer;
-  ExistingData, NamePrefix: String;
-begin
-  NamePrefix := '{#ExtId}' + ';';
-  if not RegKeyExists(RootKey, SubKey) then
-    Exit;
-  if RegGetValueNames(RootKey, SubKey, Names) then
-  begin
-    for I := 0 to GetArrayLength(Names) - 1 do
-    begin
-      if RegQueryStringValue(RootKey, SubKey, Names[I], ExistingData) then
-      begin
-        if (Length(ExistingData) >= Length(NamePrefix))
-          and (Copy(ExistingData, 1, Length(NamePrefix)) = NamePrefix) then
-          RegDeleteValue(RootKey, SubKey, Names[I]);
-      end;
-    end;
-  end;
-end;
-
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then
   begin
-    RemoveOurForcelistPolicy(HKLM, 'Software\Policies\Google\Chrome\ExtensionInstallForcelist');
-    RemoveUpdateOverride(HKLM, 'Software\Policies\Google\Chrome');
-    RemoveOurForcelistPolicy(HKLM, 'Software\Policies\Microsoft\Edge\ExtensionInstallForcelist');
-    RemoveUpdateOverride(HKLM, 'Software\Policies\Microsoft\Edge');
-    RemoveOurForcelistPolicy(HKLM, 'Software\Policies\BraveSoftware\Brave\ExtensionInstallForcelist');
-    RemoveUpdateOverride(HKLM, 'Software\Policies\BraveSoftware\Brave');
+    RemoveFromAllBrowsers('{#ExtId}');
+    RemoveFromAllBrowsers('{#RetiredExtId}');
   end;
 end;

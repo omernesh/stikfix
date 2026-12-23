@@ -14,11 +14,11 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const EXTENSION_ID = 'ccdfmbhdcafhmnnnfjpbhgebfkfgjgca';
 const DEFAULT_CODEBASE = 'https://github.com/omernesh/stikfix/releases/latest/download/stikfix.crx';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, '..');
+const EXTENSION_ID = readFileSync(join(repoRoot, '.keys', 'extension-id.txt'), 'utf8').trim();
 
 const { values } = parseArgs({
   options: {

@@ -75,8 +75,10 @@ log(`using ISCC: ${iscc}`);
 const issPath = join(repoRoot, 'installer', 'stikfix.iss');
 if (!existsSync(issPath)) fail(`missing installer script: ${issPath}`);
 
-log(`compiling: ${iscc} /DAppVersion=${version} ${issPath}`);
-execFileSync(iscc, [`/DAppVersion=${version}`, issPath], { cwd: repoRoot, stdio: 'inherit' });
+const extId = readFileSync(join(repoRoot, '.keys', 'extension-id.txt'), 'utf8').trim();
+const defines = [`/DAppVersion=${version}`, `/DExtId=${extId}`];
+log(`compiling: ${iscc} ${defines.join(' ')} ${issPath}`);
+execFileSync(iscc, [...defines, issPath], { cwd: repoRoot, stdio: 'inherit' });
 
 // 5) Assert the installer exe exists; report path + size.
 const outExe = join(repoRoot, 'dist', 'installer', `stikfix-setup-${version}.exe`);

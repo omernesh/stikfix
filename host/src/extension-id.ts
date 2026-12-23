@@ -17,20 +17,21 @@
 import { createHash } from 'node:crypto';
 
 /**
- * The stable extension ID derived from the committed public key in wxt.config.ts.
- * Generated during Phase 9 bootstrapping (2026-06-05).
- * Private key is at .keys/stikfix-extension.pem (gitignored).
- *
- * If you regenerate the keypair, update wxt.config.ts `key` field AND this constant.
- */
-export const STABLE_EXTENSION_ID = 'ccdfmbhdcafhmnnnfjpbhgebfkfgjgca';
-
-/**
- * The base64 SPKI/DER public key matching STABLE_EXTENSION_ID.
- * Committed in wxt.config.ts `key` field and stored in .keys/manifest-key.txt.
+ * Public half of the key that signs the .crx, base64 SPKI/DER. The private key is kept
+ * outside the repo. wxt.config.ts and the scripts read the same value from
+ * .keys/manifest-key.txt; host/test/extension-id.test.ts checks that they agree.
  */
 export const MANIFEST_PUBLIC_KEY =
-  'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1RFrtpIlsiHwm21+ISi8v5381HQeJq2pw4lgbvqQ2a6o2uZ6H1uHfT+1xRy2msqHzXMOJOhwfAKuwBoebATIFDcms132Msz11DJPHUgoVX29sh9PWxUN5aJ/KovtPgIXoEDTKg/QtV+C9Hza0bcdncqymi9xBw5De/rRn/ZQdkXx2ZFiIm6AuHE0Q4dJrSPLqRLEFxP7mf+/SNPQ0LGDYsWUBbDLz8ksMU0VrrDDtRbDSPhBglxNzVYv00MYpwPEHijBCG9wQ57a34tDuA2/TFvNSwpbkWIYiGe6GyN5DvVHdIZgHcmTxSoY43Xu8EAvX+isRp3DdK8j3tAx1C/wIwIDAQAB';
+  'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyeqyddGYOI57LOXsQmlH0ri2zr4IUeekH8xCPDpzmsRANCd5Hd17JMdW3uBD0ZEAnWViPaYDhMmopoi1TRulpBip4c7K9GdGT31sJjPkWNL3hJJmdphNX3UZ4yYIR9YYw55epRVy5TSsBIzWpcyz4p3+P5izkk/4rEt4BTYNJqt5M1D0ll2vaq7Rhjkq/Hs2GBM4DuwTWV5s9HTqSQYKGDDm+1R2B/7P25H1WamBOdDyVA4pTH/w8cThjWrVa8X3LbmTICCOQXsn6q/Uoik7oIGrK1ToNWl8HfNtYsQzI5CNYYhJ/C8+WL1asehnM3xozs0LhhyVmIBla0rbjVL+8wIDAQAB';
+
+/** ID of the Chrome/Edge/Brave extension; it follows from the public key. */
+export const STABLE_EXTENSION_ID = deriveExtensionId(MANIFEST_PUBLIC_KEY);
+
+/**
+ * The ID up to 1.7.1, whose signing key was lost. Browsers treat it as a different
+ * extension, so the installer removes it and the doctor looks for leftovers.
+ */
+export const RETIRED_EXTENSION_ID = 'ccdfmbhdcafhmnnnfjpbhgebfkfgjgca';
 
 /**
  * Derive the Chrome extension ID from a base64-encoded SPKI/DER public key.
@@ -40,7 +41,7 @@ export const MANIFEST_PUBLIC_KEY =
  *
  * @example
  * const id = deriveExtensionId(MANIFEST_PUBLIC_KEY);
- * // → 'ccdfmbhdcafhmnnnfjpbhgebfkfgjgca'
+ * // → STABLE_EXTENSION_ID
  */
 export function deriveExtensionId(publicKeyBase64: string): string {
   const derBytes = Buffer.from(publicKeyBase64, 'base64');
