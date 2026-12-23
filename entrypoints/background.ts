@@ -1029,7 +1029,7 @@ async function handlePickFolder(
         // installed/reachable. This is NOT a user cancel — tell them to install
         // the host, not to retry the (never-opened) dialog. No `cancelled` flag.
         if (chrome.runtime.lastError) {
-          resolve({ ok: false, error: 'stikfix host not found — run: npx stikfix init' });
+          resolve({ ok: false, error: 'stikfix host not found — run: npx --yes stikfix@latest init' });
           return;
         }
 

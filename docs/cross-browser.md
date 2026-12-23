@@ -15,7 +15,7 @@ directly in Edge.
 
 ### Native-messaging manifest registration
 
-The `npx stikfix init` bootstrapper registers the native-messaging manifest in both
+The `npx --yes stikfix@latest init` bootstrapper registers the native-messaging manifest in both
 Chrome and Edge locations on all platforms so a single install covers both browsers.
 
 **Windows (registry — no admin rights required):**
@@ -58,7 +58,7 @@ the `allowed_origins` array of the native-messaging manifest:
 }
 ```
 
-Running `npx stikfix init` again after loading the extension in Edge will prompt
+Running `npx --yes stikfix@latest init` again after loading the extension in Edge will prompt
 for the Edge extension ID and append it to the manifest automatically.
 
 ---
@@ -129,7 +129,7 @@ alongside — the Chrome files:
 
 The Firefox registry value points at `com.stikfix.host.firefox.json`, whose
 `path` field points at `com.stikfix.host.firefox.bat`. Because the wrapper is a
-separate file, `npx stikfix uninstall --browser firefox` removes only the
+separate file, `npx --yes stikfix@latest uninstall --browser firefox` removes only the
 Firefox wrapper and leaves the Chrome wrapper (still referenced by the Chrome
 manifest) intact. (On macOS/Linux Firefox uses its own Mozilla directory, so the
 manifest keeps the canonical `com.stikfix.host.json` filename there; only the
@@ -207,7 +207,7 @@ This produces a Swift/Xcode project with:
    1–3 days). Rapid iteration during development is possible via TestFlight but not
    via direct file distribution.
 
-4. **Token pairing.** The existing `npx stikfix init` native-messaging registration
+4. **Token pairing.** The existing `npx --yes stikfix@latest init` native-messaging registration
    path does not apply to Safari. A new pairing mechanism using
    `SFSafariApplication.dispatchMessage` would need to be designed.
 
