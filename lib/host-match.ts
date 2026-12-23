@@ -64,7 +64,8 @@ export function findLiveHost(
 ): HostEntry | null {
   const own =
     live.find((h) => samePath(hostRoot(h), hostRoot(wanted))) ??
-    live.find((h) => h.name === wanted.name);
+    // The name decides only when a folder is unknown: two projects can share it.
+    live.find((h) => h.name === wanted.name && !(hostRoot(h) && hostRoot(wanted)));
   if (targetDir === undefined) return own ?? null;
   return (
     live.find((h) => samePath(hostRoot(h), targetDir)) ??
