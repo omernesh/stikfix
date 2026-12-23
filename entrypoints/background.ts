@@ -715,7 +715,12 @@ interface MsgGetGitStatus {
 }
 
 type GitStatusResponse =
-  | { ok: true; gitRepo?: boolean; gitSyncStatus?: { ok: boolean; error?: string; at: number } | null }
+  | {
+      ok: true;
+      gitRepo?: boolean;
+      gitSyncStatus?: { ok: boolean; error?: string; at: number } | null;
+      privateFilesWarning?: string;
+    }
   | { ok: false; error: string };
 
 /**
@@ -747,7 +752,7 @@ async function handleGetGitStatus(hostName: string): Promise<GitStatusResponse> 
     if (!resp.ok) {
       return { ok: false, error: `HTTP ${resp.status}` };
     }
-    const body = (await resp.json()) as { gitRepo?: unknown; gitSyncStatus?: unknown };
+    const body = (await resp.json()) as { gitRepo?: unknown; gitSyncStatus?: unknown; privateFilesWarning?: unknown };
     const gitRepo = typeof body.gitRepo === 'boolean' ? body.gitRepo : undefined;
     let gitSyncStatus: { ok: boolean; error?: string; at: number } | null | undefined;
     if (body.gitSyncStatus === null) {
@@ -757,7 +762,9 @@ async function handleGetGitStatus(hostName: string): Promise<GitStatusResponse> 
     } else {
       gitSyncStatus = undefined;
     }
-    return { ok: true, gitRepo, gitSyncStatus };
+    const privateFilesWarning =
+      typeof body.privateFilesWarning === 'string' ? body.privateFilesWarning : undefined;
+    return { ok: true, gitRepo, gitSyncStatus, privateFilesWarning };
   } catch (e: unknown) {
     return { ok: false, error: String(e) };
   } finally {

@@ -20,6 +20,7 @@ import { createHostServer } from './server.js';
 import { bindServer, BIND_HOST } from './bind.js';
 import { probeExistingHost } from './probe.js';
 import { startTray } from './tray.js';
+import { protectPrivateFiles } from './private-files.js';
 import { runUpdateCheck } from './update-check.js';
 
 /**
@@ -133,6 +134,9 @@ export async function startHttpHost(argv: string[] = process.argv.slice(2)): Pro
   // Publish bound port to disk so the native host can read it without a port scan
   // (RESEARCH Open Question 2 / A5). Mode 0o600 alongside existing token file.
   writeFileSync(join(cfg.root, '.stikfix-port'), String(boundPort), { encoding: 'utf8', mode: 0o600 });
+
+  // Best-effort and not awaited: git must never delay or stop the host.
+  void protectPrivateFiles(cfg.root);
 
   // Startup JSON line — read by smoke test via readline (Pattern 12)
   console.log(JSON.stringify({

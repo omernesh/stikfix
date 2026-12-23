@@ -568,7 +568,12 @@ function showGitSyncHint(text: string, isError: boolean): void {
  * no-ops when the project isn't a git repo).
  */
 type GitStatusProbeResponse =
-  | { ok: true; gitRepo?: boolean; gitSyncStatus?: { ok: boolean; error?: string; at: number } | null }
+  | {
+      ok: true;
+      gitRepo?: boolean;
+      gitSyncStatus?: { ok: boolean; error?: string; at: number } | null;
+      privateFilesWarning?: string;
+    }
   | { ok: false; error: string }
   | null;
 
@@ -592,7 +597,10 @@ async function probeGitStatus(hostName: string): Promise<void> {
     return;
   }
 
-  if (resp.gitSyncStatus && resp.gitSyncStatus.ok === false) {
+  // A leaked token outranks a failed sync.
+  if (resp.privateFilesWarning) {
+    showGitSyncHint(resp.privateFilesWarning, true);
+  } else if (resp.gitSyncStatus && resp.gitSyncStatus.ok === false) {
     showGitSyncHint(
       'Last sync failed' + (resp.gitSyncStatus.error ? ': ' + resp.gitSyncStatus.error : ''),
       true

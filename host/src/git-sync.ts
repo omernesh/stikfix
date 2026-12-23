@@ -48,7 +48,7 @@ const execFileP = promisify(execFile);
  * Run git unattended: never wait for a password on a terminal nobody sees, never
  * hang the queue forever, and keep messages in English so they can be recognized.
  */
-const execFileAsync: ExecFileFn = (file, args, { cwd }) =>
+export const runGit: ExecFileFn = (file, args, { cwd }) =>
   execFileP(file, [...args], {
     cwd,
     encoding: 'utf8',
@@ -92,7 +92,7 @@ let gitQueue: Promise<void> = Promise.resolve();
  */
 export async function isGitRepo(
   root: string,
-  execFileFn: ExecFileFn = execFileAsync,
+  execFileFn: ExecFileFn = runGit,
 ): Promise<boolean> {
   const cached = gitRepoCache.get(root);
   if (cached !== undefined) return cached;
@@ -204,7 +204,7 @@ export function gitSyncNote(args: {
   execFileFn?: ExecFileFn;
 }): Promise<void> {
   const { root, notesDir, serial } = args;
-  const run = args.execFileFn ?? execFileAsync;
+  const run = args.execFileFn ?? runGit;
 
   // Chain onto the queue; the wrapped body never rejects.
   const next = gitQueue.then(async () => {

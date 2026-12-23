@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Two notes with the same number are told apart.** Editing or deleting one could change the other.
 - **A failing git sync is shown when you send a note**, and it can no longer hang waiting for a password. Notes for a folder you picked are synced in that folder's repository.
 - **No more dialogs when Windows starts.** The sign-in launcher could show a script error, for example when the project folder is on a network drive that is not connected yet. It now waits up to two minutes for the folder, stays quiet, and writes the result to `stikfix-launch.log`. Starting the host yourself now tells you if it did not start; it used to say "running" either way.
+- **Security: your pairing token stays out of your git repo.** The host now lists `.stikfix-token` and `.stikfix-port` in the project's local `.git/info/exclude`, so `git add` skips them. If they are already committed, the popup and `stikfix doctor` tell you how to remove them; stikfix does not change your repo itself.
 
 ## [1.7.1] - 2026-07-18
 
