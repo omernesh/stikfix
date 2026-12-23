@@ -1,8 +1,7 @@
-// Give a copy of node.exe stikfix's own product details, so Windows shows what the program
-// is, and code signing can check that a file is ours and which version it is.
+// Give a copy of node.exe stikfix's own product details, so Windows shows what the program is.
 //
 // Changing the file breaks Node's own signature, so that is dropped. This has to happen
-// before the SEA blob is injected and before our signature is added.
+// before the SEA blob is injected.
 
 import { NtExecutable, NtExecutableResource, Resource } from 'resedit';
 

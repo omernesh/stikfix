@@ -1,20 +1,13 @@
 # Builds the Windows installer. Started by hand it makes the files for a release; on a pull
-# request that touches the build it only tests them, signed with a throwaway certificate.
+# request that touches the build it only tests them.
 # See docs/releasing.md.
 name: Windows build
 
 on:
   workflow_dispatch:
-    inputs:
-      signing:
-        description: signpath needs the SignPath settings from docs/releasing.md
-        type: choice
-        options: [signpath, unsigned]
-        default: signpath
   pull_request:
     paths:
       - .github/workflows/windows-build.yml
-      - .signpath/**
       - installer/**
       - scripts/**
       - package.json
@@ -23,14 +16,10 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 concurrency:
   group: windows-build-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-env:
-  SIGNING: ${{ inputs.signing || 'test' }}
 
 jobs:
   installer:
@@ -39,15 +28,6 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - name: Check the settings
-        if: env.SIGNING == 'signpath'
-        env:
-          TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
-          ORGANIZATION: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-        run: |
-          if ($env:GITHUB_REF_TYPE -ne 'tag') { throw 'Signed builds are made from a release tag. Choose it under "Use workflow from".' }
-          if (-not $env:TOKEN -or -not $env:ORGANIZATION) { throw 'SignPath is not set up yet. See docs/releasing.md, or choose "unsigned".' }
-
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Check that the tag matches the version
@@ -81,112 +61,28 @@ jobs:
           if ($LASTEXITCODE) { throw 'build:sea failed' }
           "version=$((Get-Content package.json | ConvertFrom-Json).version)" >> $env:GITHUB_OUTPUT
 
-      # Round 1: the host and the uninstaller, which go inside the installer.
-      - name: Collect the programs to sign
-        if: env.SIGNING != 'unsigned'
-        run: |
-          node scripts/build-installer.mjs --skip-build --prepare-uninstaller
-          if ($LASTEXITCODE) { throw 'no uninstaller' }
-          New-Item -ItemType Directory dist/programs | Out-Null
-          Copy-Item dist/sea/stikfix-host.exe dist/programs/
-          Copy-Item (Get-ChildItem dist/uninstaller).FullName dist/programs/uninstaller.exe
-
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        id: programs
-        if: env.SIGNING == 'signpath'
-        with:
-          name: unsigned-programs
-          path: dist/programs
-          if-no-files-found: error
-          retention-days: 3
-
-      - name: Sign the programs (needs approval in SignPath)
-        if: env.SIGNING == 'signpath'
-        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: stikfix
-          signing-policy-slug: release-signing
-          artifact-configuration-slug: programs
-          github-artifact-id: ${{ steps.programs.outputs.artifact-id }}
-          parameters: |
-            version: "${{ steps.build.outputs.version }}"
-          output-artifact-directory: dist/signed
-          wait-for-completion-timeout-in-seconds: 7200
-
-      - name: Sign the programs with a test certificate
-        if: env.SIGNING == 'test'
-        run: |
-          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=stikfix test, not for release' -CertStoreLocation Cert:\CurrentUser\My
-          "TEST_CERT=$($cert.Thumbprint)" >> $env:GITHUB_ENV
-          Copy-Item dist/programs dist/signed -Recurse
-          Get-ChildItem dist/signed/*.exe | ForEach-Object { Set-AuthenticodeSignature $_ $cert -HashAlgorithm SHA256 | Out-Null }
-
       - name: Build the installer
-        env:
-          VERSION: ${{ steps.build.outputs.version }}
         run: |
-          $options = @('--skip-build')
-          if ($env:SIGNING -ne 'unsigned') {
-            Copy-Item dist/signed/stikfix-host.exe dist/sea/stikfix-host.exe -Force
-            Copy-Item dist/signed/uninstaller.exe (Get-ChildItem dist/uninstaller).FullName -Force
-            $options += '--signed-uninstaller'
-          }
-          node scripts/build-installer.mjs @options
+          node scripts/build-installer.mjs --skip-build
           if ($LASTEXITCODE) { throw 'the installer was not built' }
-
-      # Round 2: the installer itself.
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        id: installer
-        if: env.SIGNING == 'signpath'
-        with:
-          name: unsigned-installer
-          path: dist/installer/*.exe
-          if-no-files-found: error
-          retention-days: 3
-
-      - name: Sign the installer (needs approval in SignPath)
-        if: env.SIGNING == 'signpath'
-        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: stikfix
-          signing-policy-slug: release-signing
-          artifact-configuration-slug: installer
-          github-artifact-id: ${{ steps.installer.outputs.artifact-id }}
-          parameters: |
-            version: "${{ steps.build.outputs.version }}"
-          output-artifact-directory: dist/installer
-          wait-for-completion-timeout-in-seconds: 7200
-
-      - name: Sign the installer with a test certificate
-        if: env.SIGNING == 'test'
-        run: |
-          Set-AuthenticodeSignature (Get-ChildItem dist/installer/*.exe) (Get-Item "Cert:\CurrentUser\My\$env:TEST_CERT") -HashAlgorithm SHA256 | Out-Null
-
-      # Signing changed the file, so its checksum has to be written again.
-      - run: npm run gen:latest-json
 
       - name: Install, upgrade and uninstall
         timeout-minutes: 15
         env:
           VERSION: ${{ steps.build.outputs.version }}
-        run: ./scripts/installer-test.ps1 -Version $env:VERSION -Signing $env:SIGNING
+        run: ./scripts/installer-test.ps1 -Version $env:VERSION
 
       - name: Collect the release files
-        if: env.SIGNING != 'test'
+        if: github.event_name == 'workflow_dispatch'
         run: |
           New-Item -ItemType Directory dist/release | Out-Null
           Copy-Item dist/installer/*.exe, dist/installer/latest.json dist/release/
           Copy-Item .output/chrome-mv3 dist/release/extension -Recurse
-          "Signing: **$env:SIGNING**. Next steps: docs/releasing.md." >> $env:GITHUB_STEP_SUMMARY
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: env.SIGNING != 'test'
+        if: github.event_name == 'workflow_dispatch'
         with:
-          name: stikfix-${{ steps.build.outputs.version }}-${{ env.SIGNING }}
+          name: stikfix-${{ steps.build.outputs.version }}
           path: dist/release
           include-hidden-files: true
           if-no-files-found: error

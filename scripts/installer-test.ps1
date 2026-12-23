@@ -1,8 +1,7 @@
 # Installs 1.7.1, upgrades to the installer in dist\installer, and uninstalls it, checking the
 # result of each step. It changes the machine it runs on: meant for CI or a throwaway Windows.
 param(
-  [Parameter(Mandatory)] [string] $Version,
-  [ValidateSet('signpath', 'test', 'unsigned')] [string] $Signing = 'unsigned'
+  [Parameter(Mandatory)] [string] $Version
 )
 $ErrorActionPreference = 'Stop'
 
@@ -48,13 +47,6 @@ function Check-Program([string] $file) {
   $name = Split-Path $file -Leaf
   $info = (Get-Item $file).VersionInfo
   Check "$name is '$($info.ProductName)' '$($info.ProductVersion)'" ($info.ProductName.Trim() -eq 'Stikfix' -and $info.ProductVersion.Trim() -eq $Version)
-  $signature = Get-AuthenticodeSignature $file
-  switch ($Signing) {
-    'signpath' { Check "$name has a valid signature ($($signature.Status))" ($signature.Status -eq 'Valid') }
-    # Windows doesn't trust the test certificate, but the signature itself has to be intact.
-    'test' { Check "$name carries the test signature ($($signature.Status))" ($signature.SignerCertificate -and $signature.Status -ne 'HashMismatch') }
-    'unsigned' { Check "$name is not signed" ($signature.Status -eq 'NotSigned') }
-  }
 }
 
 Write-Host "`n== 1.7.1, beside another extension's policy entry"

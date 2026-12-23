@@ -2,12 +2,10 @@
 // 1) build extension + host, 2) SEA host binary, 3) crx + update.xml,
 // 4) assert artifacts, 5) compile installer with ISCC, 6) assert + report.
 //
-// The signed build (.github/workflows/windows-build.yml) needs it in steps:
-//   --prepare-uninstaller  only write the uninstaller to dist/uninstaller, to be signed
-//   --signed-uninstaller   use the signed uninstaller from there
-//   --skip-build           use the extension and host that are already built
+// --skip-build uses the extension and host that are already built, and doesn't need the
+// extension key. .github/workflows/windows-build.yml does that.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -17,8 +15,6 @@ const repoRoot = resolve(__dirname, '..');
 
 const { values: options } = parseArgs({
   options: {
-    'prepare-uninstaller': { type: 'boolean', default: false },
-    'signed-uninstaller': { type: 'boolean', default: false },
     'skip-build': { type: 'boolean', default: false },
   },
 });
@@ -97,23 +93,6 @@ if (!existsSync(issPath)) fail(`missing installer script: ${issPath}`);
 
 const extId = readFileSync(join(repoRoot, '.keys', 'extension-id.txt'), 'utf8').trim();
 const defines = [`/DAppVersion=${version}`, `/DExtId=${extId}`];
-const uninstallerDir = join(repoRoot, 'dist', 'uninstaller');
-if (options['prepare-uninstaller']) {
-  // Inno Setup writes the uninstaller here and then stops, because it isn't signed yet.
-  rmSync(uninstallerDir, { recursive: true, force: true });
-  mkdirSync(uninstallerDir, { recursive: true });
-  try {
-    execFileSync(iscc, [...defines, '/DSignedUninstaller', issPath], { cwd: repoRoot, stdio: 'inherit' });
-  } catch {
-    // Expected; the file is what counts.
-  }
-  const files = readdirSync(uninstallerDir);
-  if (files.length !== 1) fail(`expected one uninstaller in ${uninstallerDir}, found: ${files.join(', ') || 'none'}`);
-  log(`uninstaller to sign: ${join(uninstallerDir, files[0])}`);
-  process.exit(0);
-}
-if (options['signed-uninstaller']) defines.push('/DSignedUninstaller');
-
 log(`compiling: ${iscc} ${defines.join(' ')} ${issPath}`);
 execFileSync(iscc, [...defines, issPath], { cwd: repoRoot, stdio: 'inherit' });
 

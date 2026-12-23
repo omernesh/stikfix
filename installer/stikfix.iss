@@ -31,12 +31,6 @@ SetupIconFile=..\public\icon\stikfix.ico
 UninstallDisplayIcon={app}\stikfix-host.exe
 OutputDir=..\dist\installer
 OutputBaseFilename=stikfix-setup-{#AppVersion}
-; The uninstaller, and the copy of itself that setup runs from a temporary folder, are signed
-; apart from setup itself: see scripts/build-installer.mjs.
-#ifdef SignedUninstaller
-SignedUninstaller=yes
-SignedUninstallerDir=..\dist\uninstaller
-#endif
 Compression=lzma2
 SolidCompression=yes
 
