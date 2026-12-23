@@ -20,14 +20,14 @@ export function withSerialLock<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Scan `notesDir` for files matching /^\d{4}-/ (both *.md and *.read.md),
+ * Scan `notesDir` for files matching /^\d{4,}-/ (both *.md and *.read.md),
  * return max(serial) + 1. Returns 1 for an empty directory.
  * Must be called inside withSerialLock to avoid concurrent scan race (Pitfall 3).
  */
 export function getNextSerial(notesDir: string): number {
   const files = readdirSync(notesDir);
   const serials = files
-    .map(f => f.match(/^(\d{4})-/))
+    .map(f => f.match(/^(\d{4,})-/))
     .filter((m): m is RegExpMatchArray => m !== null)
     .map(m => parseInt(m[1], 10));
   // IN-02: use reduce instead of spread to avoid call-stack limit on large dirs

@@ -26,6 +26,7 @@ import {
   editNote,
   deleteNote,
 } from '../src/read-note.js';
+import { writeNote } from '../src/write-note.js';
 
 // ---------------------------------------------------------------------------
 // Helper: build a minimal .md fixture with frontmatter
@@ -209,7 +210,7 @@ describe('listAnnotations', () => {
     assert.ok(countBefore >= 0); // just verify it doesn't throw
   });
 
-  test('extracts first body line as text', () => {
+  test('returns the whole comment as text', () => {
     writeFixture(dir, '0010-20260603-100000.md', {
       id: 10, mode: 'free', url: 'https://example.com/page',
       status: 'unread', screenshots: [],
@@ -218,7 +219,7 @@ describe('listAnnotations', () => {
     const pins = listAnnotations(dir, 'https://example.com/page');
     const pin = pins.find(p => p.serial === '0010');
     assert.ok(pin, 'should find note 0010');
-    assert.strictEqual(pin.text, 'First line text content');
+    assert.strictEqual(pin.text, 'First line text content\nSecond line');
   });
 
   test('reply and fixed_in frontmatter round-trip into reply/fixedIn', () => {
@@ -321,6 +322,58 @@ describe('listAnnotations (allUrls / project-wide)', () => {
 // ---------------------------------------------------------------------------
 // editNote
 // ---------------------------------------------------------------------------
+
+describe('notes edited by hand or by an agent', () => {
+  let dir: string;
+  const read = (f: string) => readFileSync(join(dir, f), 'utf8');
+  test.beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'sfx-read-robust-')); });
+  test.afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+  const FM = { id: 1, mode: 'element', url: 'https://example.com/', status: 'unread' };
+
+  test('one note with broken YAML does not hide the others', () => {
+    writeFileSync(join(dir, '0001-20260603-100000.md'), '---\nurl: "unclosed\n---\nx\n');
+    writeFileSync(join(dir, '0002-20260603-100000.md'), '---\n\n---\nempty\n');
+    writeFixture(dir, '0003-20260603-100000.md', FM, 'good');
+    assert.deepStrictEqual(listAnnotations(dir, 'https://example.com/').map((p) => p.serial), ['0003']);
+  });
+
+  test('CRLF notes are listed and editable', async () => {
+    const file = '0001-20260603-100000.md';
+    writeFileSync(join(dir, file), (makeFrontmatter(FM) + 'line one\nline two\n').replace(/\n/g, '\r\n'));
+    assert.strictEqual(listAnnotations(dir, 'https://example.com/')[0]?.text, 'line one\nline two');
+    await editNote(dir, '0001', 'changed');
+    assert.ok(read(file).includes('changed'));
+  });
+
+  test('opening and saving a multi-line element note loses nothing', async () => {
+    const payload = {
+      mode: 'element' as const,
+      comment: 'first line\n\nsecond paragraph\n### Screenshots\nare my heading',
+      page: { url: 'https://example.com/', title: 't' },
+      viewport: { width: 1, height: 1, devicePixelRatio: 1 },
+      element: { selector: '#save', tag: 'button', outerHTML: '<button id="save">' },
+    } as unknown as Parameters<typeof writeNote>[1];
+    const { file } = await writeNote(dir, payload, 1);
+    const before = readFileSync(file, 'utf8');
+
+    const [pin] = listAnnotations(dir, 'https://example.com/');
+    assert.strictEqual(pin.text, payload.comment, 'the editor must receive the whole comment');
+    await editNote(dir, '0001', pin.text);
+    assert.strictEqual(readFileSync(file, 'utf8'), before, 'saving unchanged text must not change the note');
+
+    await editNote(dir, '0001', 'new');
+    const after = readFileSync(file, 'utf8');
+    assert.ok(after.includes('## Element context') && after.includes('#save'), 'element context must survive');
+    assert.ok(!after.includes('second paragraph'));
+  });
+
+  test('serials past 9999 are listed and editable', async () => {
+    writeFixture(dir, '10000-20260603-100000.md', FM, 'old');
+    assert.strictEqual(listAnnotations(dir, 'https://example.com/')[0].serial, '10000');
+    await editNote(dir, '10000', 'new');
+    assert.ok(read('10000-20260603-100000.md').includes('new'));
+  });
+});
 
 describe('editNote', () => {
   let dir: string;

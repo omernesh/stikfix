@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Notes no longer fail with a bare "unauthorized" ([#2](https://github.com/omernesh/stikfix/issues/2)).** When a project's host stopped and another project's host took over its port, the extension kept sending the first project's token to the second host, and its automatic re-pairing refreshed the default project's token instead of the one that was needed. The extension now finds the right running host, pairs with that one, and delivers the note. If the project's host is not running, the message says so and tells you what to do. A note is never delivered to a different project's folder.
 - **The target label names the folder your notes go to.** It could show one project's name next to another project's path.
 - **Several projects found at once are all paired.** Only the last one kept its token before.
+- **Editing a note keeps all of it.** The editor was filled with only the first line, so saving a longer note deleted the rest, and saving an element note also deleted its element context.
+- **One damaged note no longer hides every pin**, and notes saved with Windows line endings are shown and editable.
+- Note numbers past 9999 work.
 
 ## [1.7.1] - 2026-07-18
 

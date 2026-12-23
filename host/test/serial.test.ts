@@ -25,6 +25,17 @@ describe('getNextSerial', () => {
       rmSync(dir, { recursive: true });
     }
   });
+
+  test('keeps counting past 9999', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sfx-serial-'));
+    try {
+      writeFileSync(join(dir, '9999-a.md'), '');
+      writeFileSync(join(dir, '10000-b.md'), '');
+      assert.strictEqual(getNextSerial(dir), 10001);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  });
 });
 
 describe('withSerialLock', () => {
