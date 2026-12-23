@@ -1,6 +1,6 @@
 /**
  * HTTP server factory for stikfix-host.
- * D-05/HOST-10: CORS echo-Origin + Access-Control-Allow-Private-Network on every response
+ * D-05/HOST-10: CORS + Access-Control-Allow-Private-Network for browser extensions only
  * D-06/HOST-04: GET /status no-token, no secrets
  * D-05/HOST-05: POST /annotation token-gated via checkToken
  * D-04/HOST-11: readBody 12 MB cap -> 413; JSON.parse -> 400
@@ -80,11 +80,16 @@ function projectOf(cfg: Config, notesDir: string): string {
 // ---------------------------------------------------------------------------
 
 /**
- * Set base CORS headers on every response — echoes the request Origin.
- * Must be called FIRST in every route handler, before any writeHead/end (Pitfall 6).
+ * Let browser extensions — and nobody else — read responses. Without the header
+ * the browser hides the answer from the page that asked, so a web page cannot
+ * learn the project's path or name from /status. The stikfix service worker is
+ * the only browser client; local tools (tray, doctor, launcher) ignore CORS.
+ * Called before any writeHead/end (Pitfall 6).
  */
 function setCorsHeaders(req: http.IncomingMessage, res: http.ServerResponse): void {
-  const origin = req.headers.origin ?? '*';
+  res.setHeader('Vary', 'Origin');
+  const { origin } = req.headers;
+  if (origin === undefined || !/^(chrome|moz)-extension:\/\//.test(origin)) return;
   res.setHeader('Access-Control-Allow-Origin', origin);
   res.setHeader('Access-Control-Allow-Private-Network', 'true');
 }
@@ -97,6 +102,15 @@ function setPreflightHeaders(req: http.IncomingMessage, res: http.ServerResponse
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Stikfix-Token');
   res.setHeader('Access-Control-Max-Age', '86400');
+}
+
+/**
+ * True when the request names this computer. A site can point its own domain at
+ * 127.0.0.1 (DNS rebinding) and then counts as same-origin, where CORS does not
+ * apply — but its requests still carry that domain in the Host header.
+ */
+function isLocalHostHeader(host: string | undefined): boolean {
+  return /^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(host ?? '');
 }
 
 // ---------------------------------------------------------------------------
@@ -345,6 +359,7 @@ async function dispatch(
   res: http.ServerResponse,
   cfg: Config,
 ): Promise<void> {
+  if (!isLocalHostHeader(req.headers.host)) throw httpError(403, 'forbidden');
   const method = req.method ?? 'GET';
   // WR-01: match on the path only, so /status?x=1 still routes
   const path = (req.url ?? '/').split('?', 1)[0];
