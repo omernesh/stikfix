@@ -192,6 +192,14 @@ desktop, and your agent sees it there.
   `review-notes` skill) sees them. The skill also pulls before reading and
   pushes its own frontmatter updates (`status: resolved`, `reply`, etc.) back
   up — see [`skill/SKILL.md`](skill/SKILL.md).
+- **Working at the same time:** if someone else pushed first, stikfix adds your
+  notes on top of theirs without touching your branch or your uncommitted
+  changes (needs git 2.38 or newer). Your next `git pull` brings the two
+  together. If you also have unpushed commits of your own, it leaves them alone
+  and tells you to pull and push. Two notes may end up with the same number;
+  each keeps its own file and pin.
+- **When a sync fails,** the note is still saved on your computer, and stikfix
+  tells you why in the popup and on your next Send.
 - **Repo size:** screenshots are committed as PNGs alongside their notes, so
   the repo will grow over time with review history — something to be aware
   of on long-lived projects.

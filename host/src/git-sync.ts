@@ -42,7 +42,20 @@ export interface GitSyncStatus {
   at: number;
 }
 
-const execFileAsync = promisify(execFile) as unknown as ExecFileFn;
+const execFileP = promisify(execFile);
+
+/**
+ * Run git unattended: never wait for a password on a terminal nobody sees, never
+ * hang the queue forever, and keep messages in English so they can be recognized.
+ */
+const execFileAsync: ExecFileFn = (file, args, { cwd }) =>
+  execFileP(file, [...args], {
+    cwd,
+    encoding: 'utf8',
+    timeout: 120_000,
+    windowsHide: true,
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' },
+  });
 
 // ---------------------------------------------------------------------------
 // Module-level state
@@ -51,8 +64,15 @@ const execFileAsync = promisify(execFile) as unknown as ExecFileFn;
 /** Per-root cache of "is this a git work tree" — repo status is stable per session. */
 const gitRepoCache = new Map<string, boolean>();
 
-/** Result of the most recent git-sync attempt (null until the first attempt). */
-let lastStatus: GitSyncStatus | null = null;
+/** Result of the most recent git-sync attempt per root — one host can serve several folders. */
+const statusByRoot = new Map<string, GitSyncStatus>();
+/** Root of the most recent attempt, for callers that do not ask about a specific one. */
+let lastRoot: string | null = null;
+
+function record(root: string, status: Omit<GitSyncStatus, 'at'>): void {
+  statusByRoot.set(root, { ...status, at: Date.now() });
+  lastRoot = root;
+}
 
 /**
  * Serialize all git operations through a promise-chain queue (mutex): each
@@ -93,8 +113,52 @@ export async function isGitRepo(
 // getLastGitSyncStatus — read the most recent attempt (for /status)
 // ---------------------------------------------------------------------------
 
-export function getLastGitSyncStatus(): GitSyncStatus | null {
-  return lastStatus;
+export function getLastGitSyncStatus(root: string | null = lastRoot): GitSyncStatus | null {
+  return (root !== null && statusByRoot.get(root)) || null;
+}
+
+// ---------------------------------------------------------------------------
+// Pushing when another computer pushed first
+// ---------------------------------------------------------------------------
+
+/** Did the remote refuse the push because it has commits we do not? */
+function isRejectedPush(err: unknown): boolean {
+  const text = String((err as { stderr?: string }).stderr ?? '').toLowerCase();
+  return text.includes('fetch first') || text.includes('non-fast-forward');
+}
+
+/**
+ * Publish the local note commits on top of the remote branch WITHOUT touching the
+ * owner's branch, index or working tree: the merge happens in git's object store
+ * (merge-tree) and only the result is pushed. The owner may be mid-edit, so a
+ * pull or rebase here is not an option. The next ordinary `git pull` reconciles
+ * the local branch, since both sides then hold the same note files.
+ *
+ * Refuses when unpushed local commits change anything besides notes — publishing
+ * the owner's own work in rewritten form is not ours to do.
+ */
+async function pushOntoRemote(root: string, notesDir: string, run: ExecFileFn): Promise<void> {
+  const git = async (...args: string[]) => (await run('git', args, { cwd: root })).stdout.trim();
+
+  const head = await git('symbolic-ref', 'HEAD');
+  const upstream = await git('for-each-ref', '--format=%(upstream:remotename) %(upstream:remoteref)', head);
+  const [remote, remoteRef] = upstream.split(' ');
+  if (!remote || !remoteRef) throw new Error('the current branch has no upstream');
+
+  await git('fetch', remote);
+  const outside = await git('diff', '--name-only', '@{u}...HEAD', '--', ':/', `:(exclude)${notesDir}`);
+  if (outside) {
+    throw new Error('the remote has new commits and you have unpushed commits of your own. Run git pull, then git push');
+  }
+
+  let tree: string;
+  try {
+    tree = (await git('merge-tree', '--write-tree', '@{u}', 'HEAD')).split('\n')[0];
+  } catch {
+    throw new Error('the remote has new commits that could not be combined automatically. Run git pull, then git push');
+  }
+  const commit = await git('commit-tree', tree, '-p', '@{u}', '-m', 'stikfix: sync notes');
+  await git('push', remote, `${commit}:${remoteRef}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -125,10 +189,9 @@ function isNothingToCommit(err: unknown): boolean {
  *  3. `git commit -m "stikfix: note <NNNN>" -- <notesDir>` — pathspec-limited so it
  *     commits ONLY notes/, never the owner's other staged/unstaged code. A
  *     "nothing to commit" exit is treated as OK/no-op, not an error.
- *  4. `git push` — uses the current branch's upstream. On push failure (no upstream,
- *     non-fast-forward, …) the error is recorded but NO automatic pull/rebase is
- *     attempted (never mutate the owner's branch beyond adding the note commit).
- *     The commit is already local and safe.
+ *  4. `git push` — uses the current branch's upstream. If another computer pushed
+ *     first, publish the notes on top of its commits (see pushOntoRemote). Any
+ *     other failure is recorded; the commit is already local and safe.
  *  5. Full success → record {ok:true}.
  *
  * Serialized through a module-level queue; catches ALL errors internally so it can
@@ -147,7 +210,7 @@ export function gitSyncNote(args: {
   const next = gitQueue.then(async () => {
     try {
       if (!(await isGitRepo(root, run))) {
-        lastStatus = { ok: false, error: 'not a git repository', at: Date.now() };
+        record(root, { ok: false, error: 'not a git repository' });
         return;
       }
 
@@ -161,21 +224,24 @@ export function gitSyncNote(args: {
       } catch (commitErr) {
         if (isNothingToCommit(commitErr)) {
           // Note path already committed — treat as success/no-op.
-          lastStatus = { ok: true, at: Date.now() };
+          record(root, { ok: true });
           return;
         }
         throw commitErr;
       }
 
-      // Push to the current branch's upstream. On failure, record but do NOT
-      // pull/rebase — the commit is already local and safe.
-      await run('git', ['push'], { cwd: root });
+      try {
+        await run('git', ['push'], { cwd: root });
+      } catch (pushErr) {
+        if (!isRejectedPush(pushErr)) throw pushErr;
+        await pushOntoRemote(root, notesDir, run);
+      }
 
-      lastStatus = { ok: true, at: Date.now() };
+      record(root, { ok: true });
     } catch (err) {
       const e = err as { message?: string; stderr?: string };
       const detail = (e.stderr && e.stderr.trim()) || e.message || String(err);
-      lastStatus = { ok: false, error: detail, at: Date.now() };
+      record(root, { ok: false, error: detail });
     }
   });
 
@@ -191,6 +257,7 @@ export function gitSyncNote(args: {
 /** @internal Reset cache/status/queue. Used by unit tests only. */
 export function __resetGitSyncStateForTests(): void {
   gitRepoCache.clear();
-  lastStatus = null;
+  statusByRoot.clear();
+  lastRoot = null;
   gitQueue = Promise.resolve();
 }

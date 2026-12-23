@@ -67,4 +67,10 @@ describe('mapSendOutcome — ok', () => {
     const spec = mapSendOutcome({ kind: 'ok', file: 'test.md' });
     assert.strictEqual(spec.isError, false);
   });
+
+  test('a failing git sync is shown even though the note was saved', () => {
+    const spec = mapSendOutcome({ kind: 'ok', file: 'test.md', syncError: 'no upstream' });
+    assert.strictEqual(spec.isError, true);
+    assert.match(spec.message, /saved on this computer.*no upstream/);
+  });
 });

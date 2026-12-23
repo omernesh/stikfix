@@ -10,7 +10,7 @@
 
 import * as http from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { join, basename } from 'node:path';
+import { join, basename, dirname } from 'node:path';
 import { VERSION, ensureNotesDir } from './config.js';
 import { checkToken, readBody, isInsideDir } from './security.js';
 import { withSerialLock, getNextSerial } from './serial.js';
@@ -149,7 +149,7 @@ async function handleStatus(res: http.ServerResponse, cfg: Config): Promise<void
     // git-sync surface (shared contract): is cfg.root a git work tree, and the
     // result of the most recent git-sync attempt (null if none yet).
     gitRepo: await isGitRepo(cfg.root),
-    gitSyncStatus: getLastGitSyncStatus(),
+    gitSyncStatus: getLastGitSyncStatus(cfg.root),
     // Host auto-update surface (public, non-secret): whether a newer release is
     // available and where to get it. Consumed by the tray for 1-click apply.
     update: getUpdateState(),
@@ -197,12 +197,20 @@ async function handleAnnotation(
     serialNum = getNextSerial(notesDir);
     return writeNote(notesDir, payload, serialNum);
   });
-  sendJson(res, 200, { ok: true, file, serial });
 
-  // git-sync (opt-in) — AFTER the 200, outside the lock, and fire-and-forget so
-  // Send stays instant.
-  if (cfg.gitSync === true || payload.gitSync === true) {
-    void gitSyncNote({ root: cfg.root, notesDir, serial: serialNum }).catch(() => {});
+  // git-sync (opt-in) runs in the project that OWNS the note: for a folder-mapped
+  // note that is the target folder, not this host's own root.
+  const doSync = cfg.gitSync === true || payload.gitSync === true;
+  const syncRoot = notesDir === cfg.notesDir ? cfg.root : dirname(notesDir);
+  // This note's sync has not run yet, so report how the previous one went — the
+  // only chance to tell the user that notes are piling up on this computer.
+  const previous = doSync ? getLastGitSyncStatus(syncRoot) : null;
+  const syncError = previous && !previous.ok ? previous.error : undefined;
+  sendJson(res, 200, { ok: true, file, serial, ...(syncError ? { syncError } : {}) });
+
+  // AFTER the 200, outside the lock, and fire-and-forget so Send stays instant.
+  if (doSync) {
+    void gitSyncNote({ root: syncRoot, notesDir, serial: serialNum }).catch(() => {});
   }
 }
 

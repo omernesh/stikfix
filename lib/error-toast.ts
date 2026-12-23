@@ -19,14 +19,15 @@
 /**
  * Discriminated union of all possible Send outcomes.
  *
- * - 'ok': annotation written successfully; carries the resulting filename.
+ * - 'ok': annotation written successfully; carries the resulting filename, and
+ *   why git-sync is failing if the previous sync did not go through.
  * - 'channel-dead': chrome.runtime.lastError fired or no response from SW;
  *   carries the optional lastError message.
  * - 'relay-error': SW responded but resp.ok === false; carries the
  *   host-derived error string passed through from the SW.
  */
 export type SendOutcome =
-  | { kind: 'ok'; file: string }
+  | { kind: 'ok'; file: string; syncError?: string }
   | { kind: 'channel-dead'; lastErrorMessage?: string }
   | { kind: 'relay-error'; error: string };
 
@@ -60,6 +61,12 @@ export interface ToastSpec {
 export function mapSendOutcome(o: SendOutcome): ToastSpec {
   switch (o.kind) {
     case 'ok':
+      if (o.syncError) {
+        return {
+          message: `Note saved on this computer, but git sync is failing: ${o.syncError.slice(0, 200)}`,
+          isError: true,
+        };
+      }
       return {
         // Template literal with double-backslash in TS source = single backslash at runtime.
         // D-01a: 'wrote notes\<file>' — do NOT normalize to forward slash.

@@ -60,7 +60,7 @@ type RouteResponse =
   | ({ ok: false; error: string; reason?: 'unmapped'; origin?: string });
 
 type AnnotationResponse =
-  | ({ ok: true; file: string; serial: string })
+  | ({ ok: true; file: string; serial: string; syncError?: string })
   // D-04: structured discriminator so the content script can open the folder
   // dialog (PICK_FOLDER) and retry once when an origin has no mapping at all.
   | ({ ok: false; error?: string; reason?: 'needs-folder'; origin?: string });
@@ -550,9 +550,9 @@ async function handleSendAnnotation(
     } catch {
       return { ok: false, error: 'Host returned non-JSON on 200' };
     }
-    if (typeof (body as { file?: unknown }).file === 'string' &&
-        typeof (body as { serial?: unknown }).serial === 'string') {
-      return { ok: true, file: (body as { file: string }).file, serial: (body as { serial: string }).serial };
+    const { file, serial, syncError } = body as { file?: unknown; serial?: unknown; syncError?: unknown };
+    if (typeof file === 'string' && typeof serial === 'string') {
+      return { ok: true, file, serial, ...(typeof syncError === 'string' ? { syncError } : {}) };
     }
     return { ok: false, error: 'Malformed host response (missing file/serial)' };
   }

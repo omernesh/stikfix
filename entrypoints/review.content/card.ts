@@ -41,6 +41,8 @@ interface AnnotationOkResponse {
   ok: true;
   file: string;
   serial: string;
+  /** Why the previous git sync failed, if it did — the note itself is saved. */
+  syncError?: string;
 }
 
 interface AnnotationErrResponse {
@@ -530,7 +532,7 @@ function _doSend(
 
           if (resp.ok) {
             // resp.file is the exact host-returned filename — never client-reconstructed
-            const outcome: SendOutcome = { kind: 'ok', file: resp.file };
+            const outcome: SendOutcome = { kind: 'ok', file: resp.file, syncError: resp.syncError };
             const spec = mapSendOutcome(outcome);
             showToastFn(spec.message, spec.isError);
             _doClose(onDismiss);
@@ -1095,7 +1097,7 @@ function _doElementSend(
             }
 
             if (resp.ok) {
-              const outcome: SendOutcome = { kind: 'ok', file: resp.file };
+              const outcome: SendOutcome = { kind: 'ok', file: resp.file, syncError: resp.syncError };
               const spec = mapSendOutcome(outcome);
               showToastFn(spec.message, spec.isError);
               _doClose(onDismiss);
