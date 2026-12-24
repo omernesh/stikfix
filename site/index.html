@@ -90,17 +90,17 @@ status: unread</pre>
   <div class="ways">
     <div>
       <h3>With one command</h3>
-      <p>For Windows, macOS and Linux with <a href="https://nodejs.org/">Node.js</a> 20 or newer. Run it once, from any folder. It covers all your projects: each new site asks where its notes should go.</p>
+      <p>For Windows, macOS and Linux with <a href="https://nodejs.org/">Node.js</a> 20 or newer. Run it once, in your home folder. It covers all your projects: your first note on a new site asks which folder it belongs to.</p>
       <div class="cmd"><pre id="cmd">npx --yes stikfix@latest init</pre><button type="button" data-copy="cmd" hidden>Copy</button></div>
       <ol>
-        <li>Start the host with the <strong>Stikfix Host</strong> icon on your desktop.</li>
+        <li>Start the host. On Windows, use the <strong>Stikfix Host</strong> icon on your desktop. On Linux, it is in the applications menu. On a Mac, open the file that the command shows.</li>
         <li>Open <code>chrome://extensions</code> or <code>edge://extensions</code>, turn on <strong>Developer mode</strong> and leave it on.</li>
         <li>Click <strong>Load unpacked</strong> and pick the <code>stikfix-extension</code> folder in your home folder.</li>
       </ol>
     </div>
     <div>
       <h3>With the Windows installer</h3>
-      <p>No Node.js needed. <a href="https://github.com/omernesh/stikfix/releases/latest">Download the latest installer</a> and run it as administrator.</p>
+      <p>No Node.js needed. <a href="https://github.com/omernesh/stikfix/releases/latest">Download the latest installer</a> and run it. It asks for administrator rights.</p>
       <ol>
         <li>Pick <strong>Complete</strong>, then restart your browser.</li>
         <li>On most home PCs the browser won't add the extension by itself. Turn on <strong>Developer mode</strong>, click <strong>Load unpacked</strong> and pick <code>C:\Program Files\Stikfix\extension</code>.</li>
@@ -112,10 +112,10 @@ status: unread</pre>
 <section class="band" id="update"><div class="in">
   <h2>Update</h2>
   <div class="facts">
-    <div><h3>Installed with the command</h3><p>Run the same command again, then restart the host. The extension reloads itself.</p></div>
-    <div><h3>Installed with the Windows installer</h3><p>Right-click the stikfix icon next to the clock and choose <strong>Update Stikfix</strong>. You don't have to uninstall anything. Only if you want to switch to the command, uninstall stikfix in Windows first.</p></div>
+    <div><h3>Installed with the command</h3><p>Run the same command again in your home folder, then restart the host. The extension reloads itself once no note is open.</p></div>
+    <div><h3>Installed with the Windows installer</h3><p>When a new version is out, right-click the stikfix icon next to the clock and choose <strong>Update Stikfix</strong>. You don't have to uninstall anything. Only if you want to switch to the command, stop the host and uninstall stikfix in Windows first.</p></div>
     <div><h3>Coming from 1.7.1 or older</h3><p>The extension has a new ID, so load it once by hand as described above. Your notes stay where they are.</p></div>
-    <div><h3>Your notes stay on your computer</h3><p>No account and no cloud. Notes leave your computer only if you turn on "Sync notes to git". stikfix does check GitHub for new versions.</p></div>
+    <div><h3>Where your notes go</h3><p>stikfix saves them as files on your computer. It has no account and no server. A coding agent that reads them sends their content, screenshots included, to its AI provider. "Sync notes to git", off by default, pushes them to your repository. stikfix also checks GitHub for new versions.</p></div>
   </div>
 </div></section>
 </main>
