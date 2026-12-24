@@ -47,7 +47,8 @@ async function openPopup() {
 }
 async function pickFolder(name) { // Windows' own dialog
   await ui('has', { name: 'OK', role: 'Button', wait: 25 }); await sleep(1500); await shot('folder-dialog');
-  await ui('treesel', { name, role: 'TreeItem' }); await sleep(600); await shot('folder-chosen');
+  await ui('front', { win: '^Browse For Folder$' }).catch(() => {});
+  await ui('keys', { keys: '{DOWN}{DOWN}{DOWN}{RIGHT}' }); await sleep(1500); await ui('keys', { keys: name }); await sleep(800); await shot('folder-chosen');
   await ui('click', { name: 'OK', role: 'Button' }); await sleep(4000);
 }
 async function review(p, tag) { // Enter Review Mode, and Allow if the browser asks
