@@ -16,7 +16,8 @@
  *  - The relay is the only localhost path; content-script fetch is forbidden.
  */
 
-import { SFX_MSG, SFX_SET_ROUTE, SFX_GET_TAB_ID, SFX_CAPTURE_TAB, SFX_LIST_ANNOTATIONS, SFX_EDIT_ANNOTATION, SFX_DELETE_ANNOTATION, SFX_GET_SCREENSHOT, SFX_LIST_RECENT, SFX_START_HOST } from '../lib/types.js';
+import type { DraftTabs } from '../lib/drafts.js';
+import { SFX_MSG, SFX_SET_ROUTE, SFX_GET_TAB_ID, SFX_DRAFT_TABS, SFX_CAPTURE_TAB, SFX_LIST_ANNOTATIONS, SFX_EDIT_ANNOTATION, SFX_DELETE_ANNOTATION, SFX_GET_SCREENSHOT, SFX_LIST_RECENT, SFX_START_HOST } from '../lib/types.js';
 import type {
   SfxMessage,
   SfxResponse,
@@ -1204,7 +1205,20 @@ interface MsgSetRoute {
  * Synchronous response (no `return true` needed — no async work).
  */
 interface MsgGetTabId {
-  type: typeof SFX_GET_TAB_ID;
+  type: typeof SFX_GET_TAB_ID | typeof SFX_DRAFT_TABS;
+}
+
+/** The query is left out: an app may have moved on from ?id=1 to ?id=2 in that tab. */
+async function handleDraftTabs(asking: chrome.tabs.Tab | undefined): Promise<DraftTabs> {
+  const pageOf = (url: string | undefined) => (url ? new URL(url).origin + new URL(url).pathname : null);
+  const page = pageOf(asking?.url);
+  const { reviewMode } = await sfxPrefs.getValue();
+  const others = Object.keys(reviewMode).map(Number).filter((id) => reviewMode[id] && id !== asking?.id);
+  const tabs = await Promise.all(others.map((id) => chrome.tabs.get(id).catch(() => null)));
+  return {
+    tabId: asking?.id,
+    busy: tabs.flatMap((tab) => (tab?.id !== undefined && page !== null && pageOf(tab.url) === page ? [tab.id] : [])),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -1228,6 +1242,11 @@ chrome.runtime.onMessage.addListener(
         // Synchronous — sender.tab.id is immediately available
         sendResponse({ tabId: sender.tab?.id ?? null });
         return; // no async, no `return true`
+      case SFX_DRAFT_TABS:
+        handleDraftTabs(sender.tab)
+          .then(sendResponse)
+          .catch(() => sendResponse({ tabId: sender.tab?.id, busy: [] }));
+        return true;
       case SFX_MSG.REFRESH_HOSTS:
         handleRefreshHosts()
           .then(sendResponse)

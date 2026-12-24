@@ -20,8 +20,8 @@
  */
 
 import { DRAFT_KEPT, putCardAside } from './card.js';
-import { draftArea } from './draft-area.js';
-import { createDraftKeeper, draftKey, editToRestore, loadDraft } from '../../lib/drafts.js';
+import { draftArea, loadDraft } from './draft-area.js';
+import { createDraftKeeper, draftPlace, dropDrafts, editToRestore, newRequestId } from '../../lib/drafts.js';
 import { SFX_LIST_ANNOTATIONS, SFX_EDIT_ANNOTATION, SFX_DELETE_ANNOTATION, SFX_GET_SCREENSHOT } from '../../lib/types.js';
 import type { MsgEditAnnotation } from '../../lib/types.js';
 import { computePinPosition } from '../../lib/pin-position.js';
@@ -498,8 +498,7 @@ export function openPinCard(
           }
           if (resp.ok) {
             showToastFn('Note deleted', false);
-            // Its number can be given to the next note.
-            void draftArea().remove(draftKey(data.url, data.serial)).catch(() => undefined);
+            void dropDrafts(draftArea(), draftPlace(data.url, data.serial)).catch(() => undefined);
             // Remove the pin for this serial from DOM
             _removePinBySerial(data.serial);
             card.remove();
@@ -527,7 +526,8 @@ export function openPinCard(
     body.appendChild(textarea);
 
     // Unsaved changes survive everything but Save and Discard, like a new note.
-    const key = draftKey(data.url, data.serial);
+    const place = draftPlace(data.url, data.serial);
+    let requestId = newRequestId();
     let base = data.text;
 
     /** Show another version of the text under the editor, to read and copy from. */
@@ -543,16 +543,18 @@ export function openPinCard(
       other.setAttribute('aria-label', message);
       body.append(label, other);
     };
-    const keeper = createDraftKeeper(draftArea(), () => key, () => ({
+    const keeper = createDraftKeeper(draftArea(), () => place, () => requestId, () => ({
       text: textarea.value === base ? '' : textarea.value,
       shots: [],
       base,
-    }));
+    }), tabId);
     textarea.addEventListener('input', () => keeper.changed());
     window.addEventListener('pagehide', () => keeper.flush());
-    void loadDraft(draftArea(), key).then((draft) => {
+    void loadDraft(place).then((draft) => {
       const what = editToRestore(draft, base);
-      if (!draft || what === 'none' || textarea.value !== base) return;
+      if (!draft || textarea.value !== base) return;
+      requestId = draft.requestId; // go on with it, instead of keeping a second one
+      if (what === 'none') return;
       if (what === 'outdated') {
         // Show it, but never let Save write it over a text it was not made for.
         showOtherText('This note has changed since you edited it. Your unsaved text was:', draft.text);

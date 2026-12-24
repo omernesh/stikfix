@@ -31,7 +31,7 @@ import { enterDrawMode } from './draw.js';
 import { mapSendOutcome } from '../../lib/error-toast.js';
 import type { SendOutcome } from '../../lib/error-toast.js';
 import { exceedsBodyCap } from '../../lib/payload-size.js';
-import { createDraftKeeper, draftKey } from '../../lib/drafts.js';
+import { createDraftKeeper, draftPlace, newRequestId } from '../../lib/drafts.js';
 import type { Draft, DraftKeeper } from '../../lib/drafts.js';
 import { draftArea } from './draft-area.js';
 import { renumberThumbnailKinds, nextThumbnailKind } from '../../lib/thumbnail-number.js';
@@ -127,20 +127,20 @@ function keepAsDraft(
   thumbStrip: HTMLElement,
   thumbnails: ThumbnailEntry[],
   baseOffset: number,
+  tabId: number,
   element?: ElementContext,
   draft?: Draft,
 ): void {
-  const keeper = createDraftKeeper(draftArea(), () => draftKey(window.location.href), () => ({
+  if (draft) requestIds.set(textarea, draft.requestId);
+  const keeper = createDraftKeeper(draftArea(), () => draftPlace(window.location.href), () => requestIdFor(textarea), () => ({
     text: textarea.value,
     shots: thumbnails.map((t) => ({ kind: t.kind, dataUrl: t.dataUrl })),
     ...(element ? { element } : {}),
-    requestId: requestIdFor(textarea),
-  }));
+  }), tabId);
   keepers.set(textarea, keeper);
   textarea.addEventListener('input', () => keeper.changed());
   window.addEventListener('pagehide', () => keeper.flush());
   if (draft) {
-    if (draft.requestId) requestIds.set(textarea, draft.requestId);
     textarea.value = draft.text;
     thumbnails.push(...draft.shots);
     renumberThumbnailKinds(thumbnails, baseOffset);
@@ -407,7 +407,7 @@ export function openCard(
     sendBtn.setAttribute('aria-label', hasText ? 'Send note' : 'Send note (empty)');
   });
 
-  keepAsDraft(textarea, thumbStrip, thumbnails, 0, undefined, draft);
+  keepAsDraft(textarea, thumbStrip, thumbnails, 0, tabId, undefined, draft);
 
   // -------------------------------------------------------------------------
   // Keyboard: Esc → close, keep the draft; Ctrl+Enter (or Cmd+Enter) → send if enabled
@@ -521,8 +521,7 @@ const requestIds = new WeakMap<HTMLTextAreaElement, string>();
 function requestIdFor(textarea: HTMLTextAreaElement): string {
   let id = requestIds.get(textarea);
   if (id === undefined) {
-    // Not crypto.randomUUID: it does not exist on plain-http pages.
-    id = Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(16)).join('-');
+    id = newRequestId();
     requestIds.set(textarea, id);
   }
   return id;
@@ -946,7 +945,7 @@ export function openElementCard(
     sendBtn.setAttribute('aria-label', hasText ? 'Send note' : 'Send note (empty)');
   });
 
-  keepAsDraft(textarea, thumbStrip, thumbnails, 1, elementCtx, draft);
+  keepAsDraft(textarea, thumbStrip, thumbnails, 1, tabId, elementCtx, draft);
 
   // -------------------------------------------------------------------------
   // Keyboard: Esc → close, keep the draft; Ctrl+Enter / Cmd+Enter → send if enabled

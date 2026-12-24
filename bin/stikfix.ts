@@ -23,7 +23,7 @@ import { createRoot, defaultRoot, savedRoot, VERSION } from '../host/src/config.
 import { STABLE_EXTENSION_ID, MANIFEST_PUBLIC_KEY } from '../host/src/extension-id.js';
 import { installExtension, removeExtension } from './extension-install.js';
 import { hostDir, installHost, removeHost } from './host-install.js';
-import { describeRestart, restartHost } from './host-restart.js';
+import { describeRestart, otherRoots, restartHost } from './host-restart.js';
 import { installReviewNotesSkill, removeReviewNotesSkill } from './skill-install.js';
 // esbuild inlines this file's text via `--loader:.md=text` (build:host-bin);
 // tsc sees it as `string` through the ambient `*.md` module decl (bin/md-text.d.ts).
@@ -298,6 +298,12 @@ async function init(): Promise<void> {
       : launcherResult.written[0] ?? '';
   const restart = await restartHost({ root, version: VERSION, hostEntry: hostEntryPath, nodePath: process.execPath, port });
   const hostLines = describeRestart(restart, VERSION, `"${launcher}"`);
+  const otherLines: string[] = [];
+  for (const other of await otherRoots(root)) {
+    const result = await restartHost({ root: other, version: VERSION, hostEntry: hostEntryPath, nodePath: process.execPath });
+    const start = `"${process.execPath}" "${hostEntryPath}" --root "${other}"`;
+    if (result.kind !== 'current') otherLines.push(...(describeRestart(result, VERSION, start) ?? []).map((line, i) => (i ? line : `${other}: ${line}`)));
+  }
 
   // ---------------------------------------------------------------------------
   // Success output
@@ -327,6 +333,11 @@ async function init(): Promise<void> {
     for (const line of more) console.log('     ' + line);
   } else {
     console.log('  1. Start the host — double-click the desktop launcher:');
+  }
+
+  if (otherLines.length > 0) {
+    console.log('     Hosts of other projects:');
+    for (const line of otherLines) console.log('       ' + line);
   }
 
   if (hostLines) {
@@ -393,7 +404,7 @@ async function init(): Promise<void> {
 
   console.log('To keep the host up-to-date:');
   console.log('  npx --yes stikfix@latest init');
-  console.log('  It also replaces a host that is still running.');
+  console.log('  It also replaces the hosts that are still running.');
 
 }
 
