@@ -15,22 +15,25 @@ Everything runs on `127.0.0.1`. No cloud, no accounts — your code and your not
 
 ## Install — Windows (the 2-minute path)
 
-This is the one-click route: download an installer, run it, done.
+Download an installer and run it. On most home PCs you also load the extension by hand once, which takes a minute.
+
+**Does Windows block the installer?** Our programs are not signed, so PCs with **Smart App Control** on will probably refuse them. Use the [`npx` path](#install--macos--linux--from-source-the-npx-path) instead, which runs on Node.js.
 
 1. Grab the latest **`stikfix-setup-<version>.exe`** from the [releases page](https://github.com/omernesh/stikfix/releases/latest).
 2. Run it. It asks for **administrator rights** — it needs them to write the browser policy that installs the extension for you. If someone else has to approve that with their account, use the [developer path](../README.md#developer-path-macos-linux-or-from-source-on-windows) instead: the installer would set stikfix up for them, not for you.
 3. Choose a setup type:
-   - **Complete** — host + extension in every Chromium browser it finds (Chrome/Edge/Brave) + run-on-login + desktop shortcut. Fully automatic, no terminal.
+   - **Complete** — host + extension in every Chromium browser it finds (Chrome/Edge/Brave) + run-on-login + desktop shortcut. No terminal needed.
    - **Custom** — pick components and tasks individually, and choose your **notes folder**.
 4. The wizard also offers **"Install the review-notes skill for Claude Code"** — take it, and your agent already knows how to process notes the moment setup finishes.
 5. It finishes with a **post-install health check**, verifying the host is bound, native messaging is registered, the browser policy is set, and the notes folder is writable.
-6. Open Chrome/Edge/Brave. The extension is already there. You'll see **"Installed by your organization"** next to it — that's expected, not a warning; it's how a self-hosted, force-installed extension always looks.
+6. Restart your browser. If the extension is there, you'll see **"Installed by your organization"** next to it. That's expected: it's how an extension installed by a policy always looks.
+7. **Extension not there?** On most home PCs, Chrome and Edge refuse the automatic install; they only accept it on PCs managed by a company. Load it once by hand: open `chrome://extensions` (or `edge://extensions`), turn on **Developer mode** and leave it on, click **Load unpacked** and pick `C:\Program Files\Stikfix\extension`. It updates itself from then on.
 
 The host starts automatically and shows up as a **system-tray icon** — green means it's running. That same icon is where updates land later.
 
 ![Windows setup](media/07-tray-update.png)
 
-Re-run `stikfix-host.exe doctor` anytime, or use the **"Stikfix Health Check"** Start menu shortcut. To remove everything, use Windows **Add or remove programs**.
+Re-run `stikfix-host.exe doctor` anytime, or use the **"Stikfix Health Check"** Start menu shortcut. To remove everything, use Windows **Add or remove programs**. If you loaded the extension by hand, also remove it on the browser's extensions page.
 
 ## Install — macOS / Linux / from source (the `npx` path)
 
