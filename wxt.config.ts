@@ -45,6 +45,12 @@ export default defineConfig({
           update_url: UPDATE_URL,
           key: PUBLIC_KEY,
         }),
+    commands: {
+      'focus-toolbar': {
+        suggested_key: { default: 'Alt+Shift+K' },
+        description: 'In Review Mode: go to the stikfix toolbar on the page',
+      },
+    },
     host_permissions: ['http://127.0.0.1/*', 'http://localhost/*'],
     optional_host_permissions: ['<all_urls>'],
     // Note: no static content_scripts — review UI is injected on-demand via

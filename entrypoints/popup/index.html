@@ -34,7 +34,7 @@
       <!-- Review Mode toggle -->
       <section id="sfx-toggle-section">
         <button id="sfx-review-btn" type="button">Enter Review Mode</button>
-        <span id="sfx-toggle-error" hidden></span>
+        <span id="sfx-toggle-error" role="alert" hidden></span>
         <label id="sfx-hints-label" for="sfx-hints-checkbox">
           <input id="sfx-hints-checkbox" type="checkbox" />
           <span>Show hints in Pick Mode</span>
@@ -43,7 +43,7 @@
           <input id="sfx-gitsync-checkbox" type="checkbox" />
           <span>Sync notes to git</span>
         </label>
-        <span id="sfx-gitsync-hint" hidden></span>
+        <span id="sfx-gitsync-hint" role="status" hidden></span>
         <details id="sfx-gitsync-details" class="sfx-details" hidden>
           <summary>Details</summary>
           <p></p>
@@ -52,7 +52,7 @@
 
       <!-- Routing line for the active tab -->
       <section id="sfx-routing-section">
-        <span id="sfx-routing-line">Checking this page&#x2026;</span>
+        <span id="sfx-routing-line" role="status">Checking this page&#x2026;</span>
       </section>
 
       <!-- Version, and a newer one if a host knows of it -->

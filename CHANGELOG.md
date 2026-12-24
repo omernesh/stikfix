@@ -7,7 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Everything except drawing on a screenshot works with the keyboard alone.** Notes, the list and the popup can be reached with Tab. **Alt+Shift+K** goes to the toolbar in Review Mode; you can change it at `chrome://extensions/shortcuts`.
+- Picking with the keyboard: the arrow keys go to the parent, the first child and the neighbours, Tab goes to the next link or button, Enter picks. For a screenshot, Enter takes everything you see.
+- Screen readers get a name and the status for every note, and hear messages and the element you are about to pick.
+
 ### Changed
+- Choosing a note in the list now also opens it.
+- Esc closes a note from any of its buttons, not only from the text. The focus then goes back to where you were.
 - **When git sync fails, stikfix says in one sentence what is wrong and what to do.** What git itself says is behind "Details". Passwords in git addresses are no longer shown.
 - Leftover test notes appear only once in the notes list: in the box that offers to delete them.
 

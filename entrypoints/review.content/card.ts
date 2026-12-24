@@ -246,8 +246,8 @@ export function openCard(
   // Camera button — CAM-01 (last child; margin-left:auto pushes it right)
   const camBtn = document.createElement('button');
   camBtn.className = 'sfx-cam-btn';
-  camBtn.setAttribute('aria-label', 'Capture region');
-  camBtn.title = 'Add a screenshot of part of the page';
+  camBtn.setAttribute('aria-label', 'Add a screenshot');
+  camBtn.title = 'Add a screenshot of the page, or of a part of it';
   camBtn.textContent = '📷';
   header.appendChild(camBtn);
 
@@ -272,6 +272,7 @@ export function openCard(
   const textarea = document.createElement('textarea');
   textarea.id = 'sfx-card-textarea';
   textarea.setAttribute('placeholder', 'Type your note…');
+  textarea.setAttribute('aria-label', 'Your note');
   body.appendChild(textarea);
 
   // Thumbnail strip (CAM-05) — hidden until first capture
@@ -418,7 +419,7 @@ export function openCard(
   // -------------------------------------------------------------------------
   // Keyboard: Esc → close, keep the draft; Ctrl+Enter (or Cmd+Enter) → send if enabled
   // -------------------------------------------------------------------------
-  textarea.addEventListener('keydown', (e: KeyboardEvent) => {
+  card.addEventListener('keydown', (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
       e.preventDefault();
       if (textarea.readOnly) return; // being sent
@@ -770,8 +771,8 @@ export function openElementCard(
   // Camera button — CAM-01 (last child; margin-left:auto pushes it right)
   const camBtn = document.createElement('button');
   camBtn.className = 'sfx-cam-btn';
-  camBtn.setAttribute('aria-label', 'Capture region');
-  camBtn.title = 'Add a screenshot of part of the page';
+  camBtn.setAttribute('aria-label', 'Add a screenshot');
+  camBtn.title = 'Add a screenshot of the page, or of a part of it';
   camBtn.textContent = '📷';
   header.appendChild(camBtn);
 
@@ -809,6 +810,7 @@ export function openElementCard(
   const textarea = document.createElement('textarea');
   textarea.id = 'sfx-card-textarea';
   textarea.setAttribute('placeholder', 'Type your note…');
+  textarea.setAttribute('aria-label', 'Your note');
   body.appendChild(textarea);
 
   // Thumbnail strip (CAM-05) — hidden until first region capture
@@ -956,7 +958,7 @@ export function openElementCard(
   // -------------------------------------------------------------------------
   // Keyboard: Esc → close, keep the draft; Ctrl+Enter / Cmd+Enter → send if enabled
   // -------------------------------------------------------------------------
-  textarea.addEventListener('keydown', (e: KeyboardEvent) => {
+  card.addEventListener('keydown', (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
       e.preventDefault();
       if (textarea.readOnly) return; // being sent

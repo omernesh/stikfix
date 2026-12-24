@@ -16,6 +16,7 @@
  */
 
 import interact from 'interactjs';
+import { say } from './focus.js';
 import { buildMarqueeRect, isBelowThreshold } from '../../lib/marquee.js';
 
 /**
@@ -43,6 +44,12 @@ export function enterMarqueeMode(
   rectEl.className = 'sfx-cam-rect';
   scrim.appendChild(rectEl);
 
+  const hint = document.createElement('div');
+  hint.className = 'sfx-cam-hint';
+  hint.textContent = 'Drag over the part you want, or press Enter for everything you see. Esc cancels.';
+  scrim.appendChild(hint);
+  say(hint.textContent);
+
   container.appendChild(scrim);
 
   // Add crosshair cursor to :host via container class
@@ -52,15 +59,17 @@ export function enterMarqueeMode(
   let startX = 0;
   let startY = 0;
 
-  // Esc handler — registered with capture:true so it fires before the page's handlers
-  const escHandler = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      cleanup();
-      onCancel();
-    }
+  // Esc and Enter handler — registered with capture:true so it fires before the page's handlers
+  const keyHandler = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape' && e.key !== 'Enter') return;
+    e.preventDefault();
+    e.stopImmediatePropagation(); // the card below would close
+    if (e.repeat) return; // still the key press on the camera button
+    cleanup();
+    if (e.key === 'Escape') onCancel();
+    else onCapture({ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight });
   };
-  document.addEventListener('keydown', escHandler, true);
+  document.addEventListener('keydown', keyHandler, true);
 
   // Wire interact.js draggable with a DIRECT element reference (no context: option)
   // This is the established pattern from card.ts:195 — direct ref works without
@@ -108,7 +117,7 @@ export function enterMarqueeMode(
    * The scrim is removed here so it cannot appear in the captured pixels.
    */
   function cleanup(): void {
-    document.removeEventListener('keydown', escHandler, true);
+    document.removeEventListener('keydown', keyHandler, true);
     interactable.unset();
     scrim.remove();
     container.classList.remove('sfx-cam-mode');

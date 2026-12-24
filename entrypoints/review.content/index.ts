@@ -24,6 +24,7 @@ import { SFX_MSG } from '../../lib/types.js';
 import type { ElementContext } from '../../lib/types.js';
 import { captureElementContext } from '../../lib/element-context.js';
 import { exitPickMode } from './picker.js';
+import { focusOn, keepFocus, stopKeepingFocus } from './focus.js';
 import { mountPins, teardownPins } from './pin.js';
 import { mountPanel, togglePanel, teardownPanel, refreshPanel } from './panel.js';
 import { startPinPolling, stopPinPolling } from './poll.js';
@@ -76,6 +77,8 @@ export default defineContentScript({
       isolateEvents: true,
 
       onMount(container: HTMLElement) {
+        keepFocus(container);
+
         // Shared toast adapter — defined ABOVE mountChip so it is in scope for
         // the picker handler (onPickerClick) passed as mountChip's 3rd arg (D-01/D-08)
         const toast = (msg: string, isError: boolean, details?: string) =>
@@ -232,6 +235,7 @@ export default defineContentScript({
               refreshChipRoute(container);
             };
             const urlChangeListener = (msg: { type?: string }) => {
+              if (msg?.type === SFX_MSG.FOCUS_TOOLBAR) focusOn(container.querySelector<HTMLElement>('.sfx-picker-btn'));
               if (msg?.type !== SFX_MSG.URL_CHANGED) return;
               moveDraftHere();
               pinRefresh?.();
@@ -271,6 +275,7 @@ export default defineContentScript({
           // Phase C: tear down notes panel
           teardownPanel();
           removeHint();
+          stopKeepingFocus();
         }
       },
     }).catch((err: unknown) => {

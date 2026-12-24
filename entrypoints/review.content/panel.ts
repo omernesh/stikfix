@@ -12,7 +12,9 @@
 import './panel.css';
 import { SFX_LIST_ANNOTATIONS, SFX_DELETE_ANNOTATION } from '../../lib/types.js';
 import { isTestNote, TEST_NOTE_TEXT } from '../../lib/test-notes.js';
-import { scrollToPinBySerial } from './pin.js';
+import { noteName } from '../../lib/note-name.js';
+import { focusOn } from './focus.js';
+import { openPinCard, scrollToPinBySerial } from './pin.js';
 
 // PinDescriptor shape returned by the SW relay
 interface PinDescriptor {
@@ -68,8 +70,13 @@ export function mountPanel(
   // Outer panel card
   const panel = document.createElement('div');
   panel.className = 'sfx-panel';
-  panel.setAttribute('aria-label', 'Notes panel');
+  panel.setAttribute('aria-label', 'Notes');
   panel.setAttribute('role', 'dialog');
+  panel.tabIndex = -1;
+  // Not from the search field, where Esc clears the text first.
+  panel.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !(e.target === _searchInput && _searchText)) togglePanel();
+  });
   panel.style.display = 'none'; // hidden by default
   _panelEl = panel;
 
@@ -279,10 +286,13 @@ export function togglePanel(): void {
   if (!_panelEl) return;
   if (_open) {
     _open = false;
+    const hadFocus = _panelEl.contains((_panelEl.getRootNode() as ShadowRoot).activeElement);
     _panelEl.style.display = 'none';
+    if (hadFocus) focusOn(_container?.querySelector<HTMLElement>('.sfx-panel-btn'));
   } else {
     _open = true;
     _panelEl.style.display = '';
+    _panelEl.focus({ preventScroll: true });
     fetchAndRender();
     void offerTestNotes();
   }
@@ -544,10 +554,13 @@ function renderList(): void {
 }
 
 function buildRow(pin: PinDescriptor): HTMLElement {
-  const row = document.createElement('div');
+  const item = document.createElement('div');
+  item.setAttribute('role', 'listitem');
+  const row = document.createElement('button');
   row.className = 'sfx-panel-row';
-  row.setAttribute('role', 'listitem');
-  row.setAttribute('tabindex', '0');
+  row.dataset.serial = pin.serial;
+  row.setAttribute('aria-label', noteName(pin));
+  item.appendChild(row);
 
   // Status dot
   const dot = document.createElement('span');
@@ -597,6 +610,7 @@ function buildRow(pin: PinDescriptor): HTMLElement {
       const pathEl = document.createElement('div');
       pathEl.className = 'sfx-panel-path';
       pathEl.textContent = noteUrl.hostname + noteUrl.pathname;
+      row.setAttribute('aria-label', `${noteName(pin)}. On ${pathEl.textContent}`);
       body.appendChild(pathEl);
     } catch {
       // malformed URL — skip path display
@@ -631,9 +645,10 @@ function buildRow(pin: PinDescriptor): HTMLElement {
         _toast?.(`Note #${pin.serial} is archived — no pin on this page`, false);
         return;
       }
-      // Close panel, scroll to pin
+      // Close the list, show where the note belongs, and open it.
       togglePanel();
       scrollToPinBySerial(pin.serial);
+      if (_container && _toast) openPinCard(_container, _tabId, pin, _toast);
     } else if (noteUrl !== null && (noteUrl.protocol === 'http:' || noteUrl.protocol === 'https:')) {
       // Navigate to the note's page (All-pages mode only) — http(s) only.
       window.location.href = noteUrl.href;
@@ -643,12 +658,6 @@ function buildRow(pin: PinDescriptor): HTMLElement {
   };
 
   row.addEventListener('click', handleActivate);
-  row.addEventListener('keydown', (e: KeyboardEvent) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      handleActivate();
-    }
-  });
 
-  return row;
+  return item;
 }

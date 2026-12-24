@@ -316,6 +316,12 @@ body {
 }
 
 .sfx-recent-row {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
   display: grid;
   grid-template-columns: 10px 1fr;
   align-items: start;

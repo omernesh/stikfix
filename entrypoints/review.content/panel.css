@@ -199,6 +199,12 @@
 }
 
 .sfx-panel-row {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
   display: flex;
   align-items: flex-start;
   gap: 8px;
@@ -208,7 +214,7 @@
   user-select: none;
 }
 
-.sfx-panel-row:last-child {
+[role='listitem']:last-child > .sfx-panel-row {
   border-bottom: none;
 }
 

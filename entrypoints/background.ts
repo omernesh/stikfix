@@ -1636,6 +1636,14 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
 export default defineBackground({
   type: 'module',
   main() {
+    // Here and not above: WXT's build runs the top of this file with a stand-in for `chrome`
+    // that has no commands.
+    chrome.commands.onCommand.addListener((command, tab) => {
+      if (command !== 'focus-toolbar' || tab?.id === undefined) return;
+      // Not in Review Mode: nobody listens, and there is no toolbar.
+      chrome.tabs.sendMessage(tab.id, { type: SFX_MSG.FOCUS_TOOLBAR }).catch(() => undefined);
+    });
+
     // All logic is registered above via chrome.runtime.onMessage.addListener
     // and chrome.runtime.onStartup/onInstalled.
     // WXT also loads this file at build time with a stand-in browser, but runs main()

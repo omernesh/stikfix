@@ -11,11 +11,14 @@
  *  - Error dismiss uses .onclick = (idempotent, no listener stacking — Shared Pattern 4)
  */
 
+import { say } from './focus.js';
+
 /**
  * Show a toast notification inside the shadow-root container.
  *
- * Success: role="status", aria-live="polite", auto-dismiss after 3 s, longer texts after 8 s.
- * Error: role="alert", aria-live="assertive", persists until × is clicked.
+ * A screen reader hears the message through say().
+ * Success: auto-dismiss after 3 s, longer texts after 8 s.
+ * Error: persists until × is clicked.
  *
  * @param container  The shadow-root container from createShadowRootUi onMount
  * @param msg        Message text (cut off at 400 characters; goes into textContent only)
@@ -26,8 +29,7 @@ export function showToast(container: HTMLElement, msg: string, isError: boolean,
   // Build toast via createElement/textContent — INVARIANT C
   const toast = document.createElement('div');
   toast.className = isError ? 'sfx-toast sfx-toast-error' : 'sfx-toast';
-  toast.setAttribute('role', isError ? 'alert' : 'status');
-  toast.setAttribute('aria-live', isError ? 'assertive' : 'polite');
+  say(msg.slice(0, 400), isError);
 
   // Stripe — color-coded left border (success #16a34a / error #dc2626 via CSS)
   const stripe = document.createElement('div');
@@ -40,6 +42,7 @@ export function showToast(container: HTMLElement, msg: string, isError: boolean,
 
   const iconSpan = document.createElement('span');
   iconSpan.className = 'sfx-toast-icon';
+  iconSpan.setAttribute('aria-hidden', 'true');
   iconSpan.textContent = isError ? '✕' : '✓';
   body.appendChild(iconSpan);
 

@@ -97,6 +97,8 @@ export const SFX_MSG = {
   // changeInfo.url, no document reload) on a review-mode tab and notifies the
   // live content script so it can re-scope pins + chip route to the new URL.
   URL_CHANGED: 'SFX_URL_CHANGED',
+  // The keyboard shortcut: put the focus on the toolbar of the page.
+  FOCUS_TOOLBAR: 'SFX_FOCUS_TOOLBAR',
   // The popup asks for the update state; it also starts a check.
   GET_UPDATE: 'SFX_GET_UPDATE',
 } as const;

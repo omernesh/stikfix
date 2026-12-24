@@ -219,8 +219,11 @@ async function renderRecent(): Promise<void> {
     }
 
     // Row
-    const row = el('div');
+    const row = el('button');
+    row.type = 'button';
     row.className = 'sfx-recent-row';
+    row.setAttribute('aria-label', `${project.name}, ${isLive ? 'running' : launchable ? 'stopped. Start it' : 'stopped'}`);
+    row.disabled = !launchable;
     if (!launchable) {
       row.classList.add('sfx-recent-row--disabled');
       row.setAttribute('title', 'No project root — cannot launch');
@@ -248,7 +251,7 @@ async function renderRecent(): Promise<void> {
  * the host list and the recent list on success, or shows inline error on failure.
  */
 async function doQuickConnect(
-  row: HTMLDivElement,
+  row: HTMLButtonElement,
   dot: HTMLSpanElement,
   infoCol: HTMLDivElement,
   project: RecentProject & { root: string },
@@ -297,6 +300,7 @@ async function doQuickConnect(
 
     const errorEl = el('span');
     errorEl.className = 'sfx-recent-error';
+    errorEl.setAttribute('role', 'alert');
     errorEl.textContent = resp?.error ?? 'Connection failed';
     infoCol.appendChild(errorEl);
   }
