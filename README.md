@@ -89,17 +89,19 @@ Everything the Windows installer automates above, you can also do by hand — th
 #### 1. Install the host (one command)
 
 ```bash
-npx --yes stikfix@latest init --root /path/to/your/project
+npx --yes stikfix@latest init
 ```
+
+Run it once per computer, from any folder. It covers all your projects: the first note on a new site asks where that site's notes should go.
 
 This turnkey installer:
 
 - registers the secure native-messaging host for **Chrome and Edge** (user-level, no admin rights),
-- writes a small config pointing at your project,
+- sets up a default notes folder, `stikfix-notes` in your home folder (on Windows in Documents). Choose another with `--root <folder>`,
 - creates a **"Stikfix Host" launcher on your Desktop** so you can start the backend with a double-click — no terminal babysitting,
 - puts the ready-built extension in **`stikfix-extension`** in your home folder.
 
-> **Keep it current:** re-run `npx --yes stikfix@latest init --root /path/to/your/project` anytime to update the host and the extension. The loaded extension then reloads itself. Restart a running host afterwards; until then it stays on the old version.
+> **Keep it current:** re-run `npx --yes stikfix@latest init` anytime to update the host and the extension. Your default folder stays the same. The loaded extension then reloads itself. Restart a running host afterwards; until then it stays on the old version.
 
 #### 2. Start the host
 

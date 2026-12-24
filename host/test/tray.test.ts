@@ -35,7 +35,7 @@ describe('the update item in the tray menu', { skip: process.platform !== 'win32
 
   test('shows an npx host the command, and only an installed host the installer', () => {
     const npx = run(false);
-    assert.match(npx, /COPY npx --yes stikfix@latest init --root "C:\\my shop"/);
+    assert.match(npx, /COPY npx --yes stikfix@latest init$/m);
     assert.match(npx, /SHOW To update, run this in a terminal \(it is already copied\):/);
     assert.doesNotMatch(npx, /BALLOON/);
 
