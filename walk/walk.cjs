@@ -1,0 +1,131 @@
+const { chromium } = require('playwright-core');
+const fs = require('fs'), path = require('path'), http = require('http'), { spawn, execFileSync, execSync } = require('child_process');
+const setup = process.argv[2], out = path.resolve('shots'); fs.mkdirSync(out, { recursive: true });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const log = (...a) => { const s = a.join(' '); console.log(s); fs.appendFileSync(out + '/log.txt', s + '\n'); };
+const ps = spawn('powershell', ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'ui.ps1')], { stdio: ['pipe', 'pipe', 'inherit'] });
+let buf = '', waiting = [];
+ps.stdout.on('data', (d) => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); if (l.trim()) waiting.shift()?.(JSON.parse(l)); } });
+const ui = (op, o = {}) => new Promise((res, rej) => { waiting.push((m) => (m.ok ? res(m.r) : rej(Error(m.r)))); ps.stdin.write(JSON.stringify({ op, ...o }) + '\n'); });
+let n = 0; const shot = async (name) => { const f = `${String(++n).padStart(2, '0')}-${name}.png`; await ui('shot', { path: path.join(out, f) }); log('   shot', f); };
+async function step(name, fn) { log(`\n## ${name}`); try { await fn(); } catch (e) { log('   PROBLEM', e.message.split('\n')[0]); await shot('problem').catch(() => {}); } }
+const HOME = process.env.USERPROFILE, DESK = HOME + '\\Desktop', PF = process.env.ProgramFiles, UD = HOME + '\\walk-profile';
+const page1 = (t, c) => `<!doctype html><title>${t}</title><style>body{font:18px sans-serif;margin:40px;background:${c}}nav a{margin-right:20px}.card{border:1px solid #bbb;padding:20px;margin:20px 0;width:420px;background:#fff}button{padding:10px 18px}</style><nav><a href="/">Home</a><a href="/about">About</a></nav><h1>${t}</h1><div class=card><h2>Blue mug</h2><p>12.50</p><button id=buy>Add to cart</button></div>`;
+const serve = (p, t, c) => http.createServer((q, s) => { s.setHeader('content-type', 'text/html'); s.end(page1(t, c)); }).listen(p);
+const notesIn = (d) => { try { return fs.readdirSync(d + '\\notes').filter((f) => f.endsWith('.md')); } catch { return []; } };
+const chromeExe = [PF, process.env['ProgramFiles(x86)']].map((d) => d + '\\Google\\Chrome\\Application\\chrome.exe').find(fs.existsSync);
+let browser, ctx, chromeProc;
+async function openChrome(url) {
+  chromeProc = spawn(chromeExe, ['--remote-debugging-port=9222', '--user-data-dir=' + UD, '--no-first-run', '--no-default-browser-check', '--force-renderer-accessibility', '--start-maximized', ...(url ? [url] : [])], { stdio: 'ignore', detached: true });
+  for (let i = 0; i < 60; i++) { try { browser = await chromium.connectOverCDP('http://127.0.0.1:9222'); break; } catch { await sleep(500); } }
+  ctx = browser.contexts()[0]; await sleep(2000);
+}
+async function closeChrome() { // like clicking the X
+  await ui('front', { win: 'Google Chrome' }).catch(() => {}); await ui('keys', { keys: '%{F4}' }); await sleep(3000);
+  try { await browser.close(); } catch {} 
+  log('   chrome still running:', execSync('tasklist /FI "IMAGENAME eq chrome.exe"').toString().includes('chrome.exe'));
+}
+const shadow = (p) => p.locator('sfx-review-ui');
+const toolbarText = async (p) => (await p.locator('#sfx-chip').innerText({ timeout: 3000 }).catch(() => '(no toolbar)')).replace(/\s+/g, ' ');
+const toasts = (p) => p.evaluate(() => { const r = document.querySelector('sfx-review-ui')?.shadowRoot; return r ? [...r.querySelectorAll('[id*=toast],[class*=toast]')].map((e) => e.textContent).filter(Boolean).join(' / ') : '(none)'; });
+async function openPopup() {
+  await ui('front', { win: 'Google Chrome' });
+  const pinned = await ui('has', { win: 'Google Chrome', match: '^stikfix', role: 'Button', wait: 1 });
+  if (pinned) await ui('click', { win: 'Google Chrome', match: '^stikfix', role: 'Button' });
+  else { await ui('click', { win: 'Google Chrome', name: 'Extensions', role: 'Button' }); await sleep(1200); await ui('click', { match: '^stikfix', role: 'Button' }); }
+  await sleep(2500);
+}
+async function pickFolder(name) { // Windows' own dialog
+  await ui('has', { name: 'OK', role: 'Button', wait: 25 }); await sleep(1500); await shot('folder-dialog');
+  await ui('treesel', { name, role: 'TreeItem' }); await sleep(600); await shot('folder-chosen');
+  await ui('click', { name: 'OK', role: 'Button' }); await sleep(4000);
+}
+async function newNote(p, text) { await p.locator('#sfx-fab').click(); await sleep(500); await p.locator('#sfx-card-textarea').pressSequentially(text, { delay: 15 }); }
+
+(async () => {
+  for (const d of ['myapp', 'shop']) fs.mkdirSync(`${DESK}\\${d}`, { recursive: true });
+  serve(3000, 'My app', '#eef'); serve(4000, 'Shop', '#efe');
+  await step('Install with the wizard, keeping every choice', async () => {
+    spawn(setup, [], { detached: true, stdio: 'ignore' });
+    let last = '';
+    for (let i = 0; i < 90; i++) {
+      await sleep(1000);
+      const names = await ui('names', { win: '^Setup - |Setup$|^Select Setup' });
+      if (names && names !== last && !/Extracting|Installing\n/.test(names)) { last = names; await shot('setup'); }
+      if (await ui('has', { win: 'Setup', name: 'Finish', role: 'Button', wait: 0.1 })) { await shot('setup-finish'); await ui('click', { win: 'Setup', name: 'Finish' }); break; }
+      for (const b of ['Install', 'Next', 'Next >', 'OK', 'Yes']) if (await ui('has', { win: 'Setup', name: b, role: 'Button', wait: 0.1 })) { await ui('click', { win: 'Setup', name: b, role: 'Button' }).catch(() => {}); break; }
+    }
+    await sleep(2000); await shot('after-setup');
+    log('   installed:', fs.existsSync(PF + '\\Stikfix\\stikfix-host.exe'));
+  });
+  await step('Restart the browser: is the extension there?', async () => {
+    await openChrome('chrome://extensions'); await sleep(8000); await shot('extensions-page');
+  });
+  await step('Load it by hand, as the last setup page says', async () => {
+    const p = ctx.pages().find((x) => x.url().startsWith('chrome://extensions'));
+    await p.locator('#devMode').click(); await sleep(1000); await p.locator('#loadUnpacked').click(); await sleep(3000); await shot('load-dialog');
+    await ui('keys', { keys: PF.replace(/[()]/g, '{$&}') + '\\Stikfix\\extension' }); await sleep(800); await shot('load-dialog-typed');
+    await ui('click', { name: 'Select Folder', role: 'Button' }); await sleep(5000); await shot('after-load');
+    log('   tabs:', ctx.pages().map((x) => x.url()).join(' , '));
+  });
+  let p1;
+  await step('Open the app and the popup', async () => {
+    p1 = await ctx.newPage(); await p1.goto('http://localhost:3000/'); await p1.bringToFront(); await sleep(1000);
+    await openPopup(); await shot('popup');
+    await ui('click', { name: 'Enter Review Mode', role: 'Button' }); await sleep(3000); await shot('review-mode');
+    if (!(await p1.locator('#sfx-chip').count())) log('   no toolbar yet; names:', (await ui('names', { win: 'Chrome' })).slice(0, 1500));
+    log('   toolbar:', await toolbarText(p1));
+  });
+  await step('First note', async () => {
+    await newNote(p1, 'The headline should be bigger'); await shot('writing');
+    await p1.locator('#sfx-card-send').click(); await pickFolder('myapp'); await shot('first-note-saved');
+    log('   says:', await toasts(p1)); log('   files:', notesIn(DESK + '\\myapp')); log('   toolbar:', await toolbarText(p1));
+  });
+  await step('Note on an element', async () => {
+    await sleep(3000); await p1.getByLabel('Pick an element').click(); await sleep(500);
+    await p1.locator('#buy').hover(); await sleep(400); await shot('picking'); const b = await p1.locator('#buy').boundingBox(); await p1.mouse.click(b.x + 20, b.y + 10); await sleep(1500);
+    await p1.locator('#sfx-card-textarea').pressSequentially('Make this button green', { delay: 15 }); await shot('element-note');
+    await p1.locator('#sfx-card-send').click(); await sleep(2500); await shot('element-saved'); log('   says:', await toasts(p1)); log('   files:', notesIn(DESK + '\\myapp'));
+  });
+  let p2;
+  await step('A second project on another site', async () => {
+    p2 = await ctx.newPage(); await p2.goto('http://localhost:4000/'); await p2.bringToFront(); await sleep(1000);
+    await openPopup(); await shot('popup-second'); await ui('click', { name: 'Enter Review Mode', role: 'Button' }); await sleep(3000);
+    log('   toolbar:', await toolbarText(p2)); await newNote(p2, 'Second project note'); await p2.locator('#sfx-card-send').click(); await pickFolder('shop'); await shot('second-saved');
+    log('   says:', await toasts(p2)); log('   shop:', notesIn(DESK + '\\shop'), ' myapp:', notesIn(DESK + '\\myapp'));
+  });
+  await step('Reload while writing', async () => {
+    await p1.bringToFront(); await newNote(p1, 'Half a thought'); await sleep(700); await p1.reload(); await sleep(4000); await shot('reloaded');
+    log('   text after reload:', await p1.locator('#sfx-card-textarea').inputValue({ timeout: 4000 }).catch(() => '(LOST)'));
+  });
+  await step('The host stops while a note is open', async () => {
+    execSync('taskkill /F /IM stikfix-host.exe'); await sleep(6000); await shot('host-stopped-page');
+    await p1.locator('#sfx-card-send').click(); await sleep(6000); await shot('host-stopped-send'); log('   says:', await toasts(p1)); log('   card open:', await p1.locator('#sfx-card').count());
+    log('   files:', notesIn(DESK + '\\myapp')); await openPopup(); await shot('host-stopped-popup');
+    log('   popup:', (await ui('names', { win: 'Chrome' })).split('\n').filter((x) => /stikfix|host|project|Start/i.test(x)).slice(0, 15).join(' ; '));
+    await ui('keys', { keys: '{ESC}' });
+  });
+  await step('Start the host from the Start menu and send again', async () => {
+    const lnk = execSync('dir /s /b "%ProgramData%\\Microsoft\\Windows\\Start Menu\\Programs\\Stikfix Host.lnk"').toString().trim().split('\r\n')[0]; log('   ', lnk);
+    execSync(`start "" "${lnk}"`, { shell: 'cmd.exe' }); await sleep(5000); await shot('host-started');
+    const s = p1.locator('#sfx-card-send'); if (await s.count()) { await s.click(); await sleep(6000); } await shot('sent-again'); log('   says:', await toasts(p1)); log('   files:', notesIn(DESK + '\\myapp'), 'shop', notesIn(DESK + '\\shop'));
+  });
+  await step('Restart the browser', async () => {
+    await closeChrome(); await openChrome('http://localhost:3000/'); await sleep(3000); await shot('browser-restarted');
+    p1 = ctx.pages().find((x) => x.url().includes(':3000')); log('   toolbar:', await toolbarText(p1)); log('   tabs:', ctx.pages().map((x) => x.url()).join(' , '));
+    await openPopup(); await shot('popup-after-restart'); await ui('click', { name: 'Enter Review Mode', role: 'Button', wait: 3 }); await sleep(4000); await shot('review-after-restart');
+    log('   toolbar:', await toolbarText(p1)); log('   pins:', await p1.locator('.sfx-pin').count());
+  });
+  await step('A public site', async () => {
+    const p = await ctx.newPage(); await p.goto('https://example.com/'); await p.bringToFront(); await openPopup(); await shot('popup-public'); await ui('click', { name: 'Enter Review Mode', role: 'Button' }); await sleep(2500); await shot('permission');
+    await ui('click', { name: 'Allow', role: 'Button', wait: 4 }); await sleep(3000); await shot('after-allow'); log('   toolbar:', await toolbarText(p)); if (!(await p.locator('#sfx-chip').count())) { await openPopup(); await shot('popup-again'); }
+  });
+  await step('Uninstall', async () => {
+    spawn(PF + '\\Stikfix\\unins000.exe', [], { detached: true, stdio: 'ignore' }); await sleep(3000); await shot('uninstall-ask'); await ui('click', { name: 'Yes', role: 'Button' }); await sleep(7000); await shot('uninstall-done');
+    await ui('click', { name: 'OK', role: 'Button', wait: 5 }).catch(() => {}); await sleep(1000);
+    log('   left in Program Files:', fs.existsSync(PF + '\\Stikfix') ? fs.readdirSync(PF + '\\Stikfix') : 'nothing'); log('   notes:', notesIn(DESK + '\\myapp'), notesIn(DESK + '\\shop'));
+    await ui('front', { win: 'Google Chrome' }); await openPopup(); await shot('popup-after-uninstall'); await ui('keys', { keys: '{ESC}' });
+    await closeChrome(); await openChrome('chrome://extensions'); await sleep(3000); await shot('extensions-after-uninstall');
+  });
+  try { await browser.close(); } catch {} ps.stdin.end(); process.exit(0);
+})();
