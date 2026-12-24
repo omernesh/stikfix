@@ -16,7 +16,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, readFileSync, utimesSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, readFileSync, statSync, utimesSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse as yamlParse } from 'yaml';
@@ -351,8 +351,15 @@ describe('notes edited by hand or by an agent', () => {
     const file = '0001-20260603-100000.md';
     const old = new Date(Date.now() - 60_000);
     const write = (text: string, fm: Record<string, unknown> = FM) => {
-      writeFixture(dir, file, { ...fm, rect: { x: 1, y: 2, width: 3, height: 4 } }, text);
-      utimesSync(join(dir, file), old, old);
+      const path = join(dir, file);
+      const changed = () => statSync(path, { throwIfNoEntry: false })?.ctimeMs;
+      const before = changed();
+      // `later` below skips the wait that covers this in real use: two writes within one tick
+      // of the file clock (up to 16 ms on Windows) have the same time. So write until it moves.
+      do {
+        writeFixture(dir, file, { ...fm, rect: { x: 1, y: 2, width: 3, height: 4 } }, text);
+        utimesSync(path, old, old);
+      } while (changed() === before);
     };
     const later = { now: Date.now() + 60_000 };
     const list = () => listAnnotations(dir, 'https://example.com/', later);
