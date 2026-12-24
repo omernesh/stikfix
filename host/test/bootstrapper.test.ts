@@ -14,13 +14,16 @@
  * - init defaults to stable ID when --extension-id is omitted
  */
 
-import { test, describe, before, after } from 'node:test';
+import { test, describe, before, after, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, existsSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
-import { join, isAbsolute } from 'node:path';
+import { dirname, join, isAbsolute } from 'node:path';
 import {
   nativeManifestPath,
+  edgeManifestPath,
+  nodeLaunchLines,
   buildManifest,
   writeManifest,
   enumerateArtifacts,
@@ -28,6 +31,7 @@ import {
   createLauncherFiles,
   buildLauncherVbs,
   registerStartup,
+  refreshStartup,
   getLauncherPaths,
   launcherDir,
   registerNativeHost,
@@ -1024,5 +1028,62 @@ describe('Windows launcher script', () => {
     registerStartup({ plat: 'win32', home: tmpdir(), execReg: (a) => { calls.push([...a]); } });
     const data = calls[0][calls[0].indexOf('/d') + 1];
     assert.match(data, /wscript\.exe" \/\/B \/\/Nologo ".*stikfix-host\.vbs" \/startup$/);
+  });
+});
+
+describe('macOS and Linux: finding node, and Edge', { skip: process.platform === 'win32' }, () => {
+  let home: string;
+  beforeEach(() => { home = mkdtempSync(join(tmpdir(), 'sfx-nix-')); });
+  afterEach(() => { rmSync(home, { recursive: true, force: true }); });
+
+  test('the scripts start node without a PATH, also after its path is gone', () => {
+    const entry = join(home, 'entry.js');
+    writeFileSync(entry, 'console.log(process.argv[2])');
+    const script = join(home, 'run.sh');
+    const run = (paths: string[] | undefined, PATH: string) => {
+      writeFileSync(script, ['#!/bin/sh', ...nodeLaunchLines(`"${entry}" "$@"`, paths)].join('\n'));
+      return execFileSync('/bin/sh', [script, 'a b'], { env: { PATH }, encoding: 'utf8' }).trim();
+    };
+    assert.equal(run(undefined, '/nowhere'), 'a b');
+    const odd = join(home, "it's $HOME");
+    symlinkSync(process.execPath, odd);
+    assert.equal(run(['/gone/node', odd], '/nowhere'), 'a b');
+    assert.equal(run(['/gone/node'], dirname(process.execPath)), 'a b');
+  });
+
+  for (const plat of ['darwin', 'linux'] as const) {
+    test(`${plat}: Edge is registered where it is used, and removed again`, () => {
+      const edge = edgeManifestPath(plat, home)!;
+      const options = { plat, home, extensionId: 'a'.repeat(32), hostBinPath: '/x/native.cjs' };
+      registerNativeHost(options);
+      assert.ok(!existsSync(edge));
+
+      mkdirSync(dirname(dirname(edge)), { recursive: true });
+      registerNativeHost(options);
+      assert.equal(readFileSync(edge, 'utf8'), readFileSync(nativeManifestPath(plat, home), 'utf8'));
+      assert.ok(enumerateArtifacts({ plat, home }).paths.includes(edge));
+      unregisterNativeHost({ plat, home });
+      assert.ok(!existsSync(edge));
+    });
+  }
+});
+
+describe('refreshStartup', () => {
+  const run = (exists: boolean) => {
+    const verbs: string[] = [];
+    const result = refreshStartup({
+      plat: 'win32',
+      home: tmpdir(),
+      execReg: (args) => {
+        verbs.push(args[0]);
+        if (args[0] === 'QUERY' && !exists) throw new Error('not found');
+      },
+    });
+    return { result, verbs };
+  };
+
+  test('updates an existing autostart entry and never adds or removes one', () => {
+    assert.deepEqual(run(true), { result: true, verbs: ['QUERY', 'ADD'] });
+    assert.deepEqual(run(false), { result: false, verbs: ['QUERY'] });
   });
 });
