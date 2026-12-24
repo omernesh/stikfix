@@ -30,6 +30,7 @@ export function mountFab(
   const fab = document.createElement('button');
   fab.id = 'sfx-fab';
   fab.setAttribute('aria-label', 'Add note');
+  fab.title = 'Write a note about this page';
   fab.setAttribute('aria-expanded', 'false');
 
   const icon = document.createElement('span');

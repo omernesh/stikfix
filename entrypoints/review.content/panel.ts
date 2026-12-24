@@ -99,6 +99,7 @@ export function mountPanel(
   const closeBtn = document.createElement('button');
   closeBtn.className = 'sfx-panel-close';
   closeBtn.setAttribute('aria-label', 'Close notes panel');
+  closeBtn.title = 'Close the list';
   closeBtn.textContent = '×';
   closeBtn.addEventListener('click', () => togglePanel());
 

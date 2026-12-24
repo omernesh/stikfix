@@ -100,6 +100,7 @@ export function enterPickMode(
     closeBtn.className = 'sfx-pick-hints-close';
     closeBtn.textContent = '×';
     closeBtn.setAttribute('aria-label', 'Close hints');
+    closeBtn.title = 'Close';
     closeBtn.addEventListener('pointerdown', (e: PointerEvent) => e.stopPropagation());
     closeBtn.addEventListener('click', (e: MouseEvent) => {
       e.stopPropagation();

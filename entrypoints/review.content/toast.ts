@@ -55,6 +55,7 @@ export function showToast(container: HTMLElement, msg: string, isError: boolean)
     const dismiss = document.createElement('button');
     dismiss.className = 'sfx-toast-dismiss';
     dismiss.setAttribute('aria-label', 'Dismiss error');
+    dismiss.title = 'Close';
     dismiss.textContent = '×';
     // .onclick assignment — not addEventListener — prevents listener stacking
     // on any potential re-wire; also matches D-09 pattern for idempotency

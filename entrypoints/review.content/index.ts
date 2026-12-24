@@ -13,6 +13,7 @@ import './styles.css'; // MUST be top-level for cssInjectionMode:'ui' to pick it
 
 import { mountChip, teardownChip, getTabId, refreshChipRoute } from './chip.js';
 import { mountFab } from './fab.js';
+import { mountHint, removeHint } from './hint.js';
 import { openCard, closeCard, openElementCard } from './card.js';
 import { isCardActive } from './card-state.js';
 import { draftArea } from './draft-area.js';
@@ -203,6 +204,8 @@ export default defineContentScript({
               (err: unknown) => toast(`Could not load pins — ${String(err)}`, true)
             );
 
+            mountHint(container).catch(console.error);
+
             // Phase C: mount notes panel (hidden by default; tabId now resolved)
             mountPanel(container, tabId, toast);
 
@@ -265,6 +268,7 @@ export default defineContentScript({
           teardownPins();
           // Phase C: tear down notes panel
           teardownPanel();
+          removeHint();
         }
       },
     }).catch((err: unknown) => {

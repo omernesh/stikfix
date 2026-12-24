@@ -90,6 +90,7 @@ function renderThumbnails(container: HTMLElement, items: ThumbnailEntry[], baseO
     del.className = 'sfx-thumb-del';
     del.textContent = '×';  // × MULTIPLICATION SIGN
     del.setAttribute('aria-label', `Remove screenshot ${i + 1}`);
+    del.title = 'Remove this screenshot';
     del.addEventListener('click', () => {
       items.splice(i, 1);
       // Renumber remaining entries using the path-aware offset:
@@ -240,6 +241,7 @@ export function openCard(
   const camBtn = document.createElement('button');
   camBtn.className = 'sfx-cam-btn';
   camBtn.setAttribute('aria-label', 'Capture region');
+  camBtn.title = 'Add a screenshot of part of the page';
   camBtn.textContent = '📷';
   header.appendChild(camBtn);
 
@@ -764,6 +766,7 @@ export function openElementCard(
   const camBtn = document.createElement('button');
   camBtn.className = 'sfx-cam-btn';
   camBtn.setAttribute('aria-label', 'Capture region');
+  camBtn.title = 'Add a screenshot of part of the page';
   camBtn.textContent = '📷';
   header.appendChild(camBtn);
 
