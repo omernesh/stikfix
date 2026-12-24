@@ -15,7 +15,7 @@
  * Node builtins only — no WXT, no Chrome imports.
  */
 
-import { readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, basename, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { spawn } from 'node:child_process';
@@ -150,7 +150,7 @@ function spawnDetachedHost(
   spawnFn: typeof spawn = spawn,
 ): { ok: true } | { ok: false; error: string } {
   const nodePath =
-    typeof cfg.nodePath === 'string' && cfg.nodePath.length > 0 ? cfg.nodePath : process.execPath;
+    typeof cfg.nodePath === 'string' && existsSync(cfg.nodePath) ? cfg.nodePath : process.execPath;
   const hostExe = typeof cfg.hostExe === 'string' && cfg.hostExe.length > 0 ? cfg.hostExe : undefined;
   const spawnCmd = hostExe ?? nodePath;
   // resolveHostEntry() is only evaluated when actually needed (non-exe/node
