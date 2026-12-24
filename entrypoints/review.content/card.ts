@@ -28,6 +28,7 @@ import { buildContextSummary } from '../../lib/element-context.js';
 import type { ElementContext } from '../../lib/types.js';
 import { enterMarqueeMode } from './marquee.js';
 import { enterDrawMode } from './draw.js';
+import { clearErrorToasts } from './toast.js';
 import { mapSendOutcome } from '../../lib/error-toast.js';
 import type { SendOutcome } from '../../lib/error-toast.js';
 import { exceedsBodyCap } from '../../lib/payload-size.js';
@@ -554,6 +555,7 @@ function _doSend(
   showToastFn: (msg: string, isError: boolean, details?: string) => void,
   onSent?: () => void
 ): void {
+  clearErrorToasts(sendBtn);
   sendBtn.disabled = true;
   sendBtn.textContent = 'Sending…';
   cancelBtn.disabled = true;
@@ -1063,6 +1065,7 @@ function _doElementSend(
   onSent?: () => void
 ): void {
   // Step 1: disable controls
+  clearErrorToasts(sendBtn);
   sendBtn.disabled = true;
   sendBtn.textContent = 'Sending…';
   discardBtn.disabled = true;

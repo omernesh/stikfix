@@ -994,6 +994,21 @@ describe('Windows launcher script', () => {
     const starts = iss.split(/\r?\n/).filter((l) => l.includes('stikfix-host.vbs""') && l.includes('wscript.exe'));
     assert.equal(starts.length, 3);
     for (const line of starts) assert.ok(!line.includes('//B'), line);
+    // Setup's own start is quiet: its box would cover the "Next steps" page.
+    assert.deepEqual(starts.map((l) => l.includes(' /startup"')), starts.map((l) => l.startsWith('Filename:')));
+  });
+
+  test('installer: one Start menu folder, and register leaves the desktop icon to setup', () => {
+    const iss = readFileSync(join(process.cwd(), 'installer', 'stikfix.iss'), 'utf8');
+    assert.match(iss, /^DefaultGroupName=Stikfix$/m);
+    const home = mkdtempSync(join(tmpdir(), 'stikfix-setup-'));
+    try {
+      const { written } = createLauncherFiles({ plat: 'win32', home, hostEntryPath: 'C:\\s\\x.exe', hostExe: 'C:\\s\\x.exe', root: 'C:\\p' });
+      assert.equal(written.length, 2, written.join());
+      assert.ok(!written.some((f) => f.endsWith('.lnk')));
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   test('node install keeps the cmd wrapper', () => {

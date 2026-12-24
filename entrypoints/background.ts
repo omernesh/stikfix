@@ -1489,9 +1489,6 @@ chrome.runtime.onMessage.addListener(
  * so the registry is fresh. This handles the EXT-10 "re-bind by name+origin
  * after port change" requirement without waiting for a user message.
  */
-chrome.permissions.onAdded.addListener(({ origins }) => {
-  if (origins?.includes('<all_urls>')) enterAfterAllow().catch(console.error);
-});
 // Feature 2: autoConnectDiscovered runs refreshHosts() (discovery + reconcile,
 // EXT-10) and THEN silently fetches tokens for any discovered-but-unpaired host
 // so projects are fully connected on Chrome start with no popup interaction.
@@ -1662,7 +1659,10 @@ export default defineBackground({
   type: 'module',
   main() {
     // Here and not above: WXT's build runs the top of this file with a stand-in for `chrome`
-    // that has no commands.
+    // that has no commands and no permissions.
+    chrome.permissions.onAdded.addListener(({ origins }) => {
+      if (origins?.includes('<all_urls>')) enterAfterAllow().catch(console.error);
+    });
     chrome.commands.onCommand.addListener((command, tab) => {
       if (command !== 'focus-toolbar' || tab?.id === undefined) return;
       // Not in Review Mode: nobody listens, and there is no toolbar.

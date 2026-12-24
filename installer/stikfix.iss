@@ -87,8 +87,9 @@ Name: "{autodesktop}\Stikfix Host";   Filename: "{sys}\wscript.exe"; Parameters:
 Filename: "{app}\stikfix-host.exe"; Parameters: "register --root ""{code:GetNotesRoot}"" --host-exe ""{app}\stikfix-host.exe"" {code:StartupArg}"; Flags: runhidden waituntilterminated; StatusMsg: "Registering Stikfix host..."; Components: host
 ; Start the host immediately so it's running the moment setup finishes (no manual
 ; step, no reboot). Launches the hidden VBS (created by register above) which runs
-; `stikfix-host.exe serve` windowless and shows a brief "host is running" confirmation.
-Filename: "{sys}\wscript.exe"; Parameters: "//Nologo ""{%USERPROFILE}\.local\share\stikfix\stikfix-host.vbs"""; Flags: nowait runhidden; StatusMsg: "Starting Stikfix host..."; Components: host
+; `stikfix-host.exe serve` windowless. /startup keeps it from showing its "host is running" box, which would
+; stand in front of the "Next steps" page. That page has the health check.
+Filename: "{sys}\wscript.exe"; Parameters: "//Nologo ""{%USERPROFILE}\.local\share\stikfix\stikfix-host.vbs"" /startup"; Flags: nowait runhidden; StatusMsg: "Starting Stikfix host..."; Components: host
 
 [UninstallRun]
 Filename: "{app}\stikfix-host.exe"; Parameters: "uninstall"; Flags: runhidden; RunOnceId: "StikfixTeardown"
