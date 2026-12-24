@@ -258,7 +258,7 @@ async function main(): Promise<void> {
 
   switch (cmd) {
     case 'serve':
-      await startHttpHost(args.slice(1));
+      await startHttpHost(args.slice(1), true);
       return;
     case 'native':
       await runNativeHost();

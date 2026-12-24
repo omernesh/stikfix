@@ -30,8 +30,9 @@ import { runUpdateCheck } from './update-check.js';
  * the bottom of this file. Behavior is byte-for-byte identical to the previous
  * top-level code — the only change is that argv is passed in (defaulting to
  * process.argv.slice(2)) instead of being read from the global process.argv.
+ * `installed` is true for the exe, which the Windows installer updates.
  */
-export async function startHttpHost(argv: string[] = process.argv.slice(2)): Promise<void> {
+export async function startHttpHost(argv: string[] = process.argv.slice(2), installed = false): Promise<void> {
   // -------------------------------------------------------------------------
   // CLI parsing (preserve Phase 1 stub options block — HOST-13)
   // -------------------------------------------------------------------------
@@ -160,6 +161,7 @@ export async function startHttpHost(argv: string[] = process.argv.slice(2)): Pro
     name: cfg.name,
     notesDir: cfg.notesDir,
     hostPid: process.pid,
+    installed,
   });
 
   // Host auto-update: check GitHub for a newer release on startup and every 6h.

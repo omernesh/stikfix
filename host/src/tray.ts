@@ -30,6 +30,8 @@ export interface TrayOptions {
   name: string;
   notesDir: string;
   hostPid: number;
+  /** The host is the installed exe, so an update is the next installer. */
+  installed: boolean;
 }
 
 /**
@@ -63,7 +65,8 @@ export const TRAY_PS1 = String.raw`param(
   [string]$Root,
   [string]$Name,
   [string]$NotesDir,
-  [int]$HostPid
+  [int]$HostPid,
+  [switch]$Installed
 )
 
 $ErrorActionPreference = 'SilentlyContinue'
@@ -118,13 +121,23 @@ Set-SafeText "stikfix - $Name - starting on :$Port"
 # --- Context menu -----------------------------------------------------------
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
 
-# Update item — first in the menu, hidden until an update is detected. Clicking
-# it downloads the new installer, verifies its SHA-256, and runs it (one UAC
+# Update item — first in the menu, hidden until an update is detected. For an
+# installed host, clicking it downloads the new installer, verifies its SHA-256, and runs it (one UAC
 # prompt). The elevated installer stops the old host, swaps files, and restarts
 # it; this tray self-disposes when the old host process dies.
 $miUpdate = New-Object System.Windows.Forms.ToolStripMenuItem
 $miUpdate.Text = 'Update Stikfix'
 $miUpdate.Add_Click({
+  # Set up with npx: the installer would put a second copy next to this one.
+  if (-not $Installed) {
+    $command = 'npx --yes stikfix@latest init --root "' + $Root + '"'
+    $copied = ''
+    try { [System.Windows.Forms.Clipboard]::SetText($command); $copied = ' (it is already copied)' } catch { }
+    $text = "To update, run this in a terminal$($copied):" + [Environment]::NewLine + [Environment]::NewLine + $command +
+      [Environment]::NewLine + [Environment]::NewLine + 'Then choose "Stop host" in this menu and start stikfix again.'
+    [void][System.Windows.Forms.MessageBox]::Show($text, 'Update Stikfix')
+    return
+  }
   $url = $script:PendingUrl
   $sha = $script:PendingSha
   if ([string]::IsNullOrEmpty($url) -or [string]::IsNullOrEmpty($sha)) {
@@ -340,6 +353,7 @@ export function startTray(opts: TrayOptions): ChildProcess | null {
         opts.notesDir,
         '-HostPid',
         String(opts.hostPid),
+        ...(opts.installed ? ['-Installed'] : []),
       ],
       {
         // Not detached: we want it to be a child the host can kill on exit.
