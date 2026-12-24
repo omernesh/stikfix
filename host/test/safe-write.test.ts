@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import fsPromises from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { editNote } from '../src/read-note.js';
@@ -24,11 +26,17 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 const fail = (code: string) => async () => { throw Object.assign(new Error(code), { code }); };
 
-test('an edit that cannot be written leaves the old note as it was', async () => {
+test('an edit that cannot be written leaves the old note as it was', async (t) => {
   const { file } = await writeNote(dir, NOTE, 1);
   const before = readFileSync(file, 'utf8');
-  mkdirSync(join(dir, `.${file.slice(dir.length + 1)}.${process.pid}.tmp`)); // the new text has nowhere to go
-  await assert.rejects(editNote(dir, '0001', 'new text'));
+  const open = t.mock.method(fsPromises, 'open', fail('ENOSPC'));
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(editNote(dir, '0001', 'new text'), { code: 'ENOSPC' });
+  } finally {
+    open.mock.restore();
+    syncBuiltinESMExports();
+  }
   assert.equal(readFileSync(file, 'utf8'), before);
 });
 

@@ -2,6 +2,7 @@
  * File writes that never leave a half-written note behind.
  */
 
+import { randomUUID } from 'node:crypto';
 import { open, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
@@ -29,9 +30,9 @@ export async function createFile(path: string, data: string | Buffer): Promise<v
  */
 export async function replaceFile(path: string, data: string, move = rename): Promise<void> {
   // The name neither ends in .md nor starts with a serial, so it is never taken for a note.
-  const temp = join(dirname(path), `.${basename(path)}.${process.pid}.tmp`);
+  const temp = join(dirname(path), `.${basename(path)}.${randomUUID()}.tmp`);
   try {
-    const handle = await open(temp, 'w');
+    const handle = await open(temp, 'wx');
     try {
       await handle.writeFile(data, 'utf8');
       await handle.sync();
