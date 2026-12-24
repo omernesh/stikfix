@@ -2,11 +2,11 @@ import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fsPromises from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { editNote } from '../src/read-note.js';
-import { createFile, replaceFile } from '../src/safe-write.js';
+import { createFile, removeLeftovers, replaceFile } from '../src/safe-write.js';
 import { writeNote } from '../src/write-note.js';
 import type { AnnotationPayload } from '../src/types.js';
 
@@ -98,4 +98,17 @@ test('a new note that fails halfway leaves nothing of itself, and spares files o
   await assert.rejects(writeNote(dir, NOTE, 1), { code: 'EEXIST' });
   assert.deepEqual(readdirSync(dir), [taken]);
   assert.equal(readFileSync(join(dir, taken), 'utf8'), 'not mine');
+});
+
+test('leftovers of an ended host are deleted, and nothing else', async () => {
+  const id = '3f0c1f0e-0000-4000-8000-000000000000';
+  const old = [`.0002-20260101-100000.md.${id}.tmp`, `..stikfix-sent.${id}.tmp`];
+  const stay = ['0001-20260101-100000.md', '.0003-mine.tmp', `.other.${id}.tmp`];
+  const young = `.0004-20260101-100000.md.${id}.tmp`;
+  for (const name of [...old, ...stay, young]) writeFileSync(join(dir, name), 'x');
+  const before = new Date(Date.now() - 3_600_000);
+  for (const name of [...old, ...stay]) utimesSync(join(dir, name), before, before);
+  await removeLeftovers(dir);
+  assert.deepEqual(readdirSync(dir).sort(), [...stay, young].sort());
+  await removeLeftovers(join(dir, 'missing'));
 });

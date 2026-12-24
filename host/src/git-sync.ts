@@ -378,7 +378,8 @@ export function gitSyncNote(args: {
       const before = branch && (await quiet('rev-parse', '--verify', '-q', branch));
 
       // Stage only the notes dir (absolute path is fine with cwd=root).
-      await run('git', ['add', '--', notesDir], { cwd: root });
+      // Files that are still being written, or that an ended host left behind, stay out.
+      await run('git', ['add', '--', notesDir, ':(exclude,glob)**/.*.tmp'], { cwd: root });
 
       // Pathspec-limited commit — fixed message, NNNN = zero-padded serial digits.
       const message = `stikfix: note ${String(serial).padStart(4, '0')}`;

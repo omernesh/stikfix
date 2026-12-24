@@ -301,7 +301,8 @@ async function init(): Promise<void> {
   const otherLines: string[] = [];
   for (const other of await otherRoots(root)) {
     const result = await restartHost({ root: other, version: VERSION, hostEntry: hostEntryPath, nodePath: process.execPath });
-    const start = `"${process.execPath}" "${hostEntryPath}" --root "${other}"`;
+    const start = `"${process.execPath}" "${hostEntryPath}" --root "${other}"` +
+      ('fixedPort' in result && result.fixedPort !== undefined ? ` --port ${result.fixedPort}` : '');
     if (result.kind !== 'current') otherLines.push(...(describeRestart(result, VERSION, start) ?? []).map((line, i) => (i ? line : `${other}: ${line}`)));
   }
 

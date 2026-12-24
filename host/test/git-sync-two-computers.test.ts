@@ -54,6 +54,22 @@ describe('git-sync between two computers', () => {
   });
   afterEach(() => { rmSync(base, { recursive: true, force: true }); });
 
+  test('an unfinished file is not committed, and one that already was goes away with the next note', async () => {
+    const temp = join(laptop, 'notes', '.0001-20260101-100000.md.3f0c1f0e-0000-4000-8000-000000000000.tmp');
+    mkdirSync(join(laptop, 'notes'));
+    writeFileSync(temp, 'half');
+    await capture(laptop, '0001-20260101-100000.md');
+    assert.equal(getLastGitSyncStatus(laptop)?.ok, true);
+    assert.deepEqual(remoteFiles(), ['app.txt', 'notes/0001-20260101-100000.md']);
+
+    git(laptop, 'add', '-f', temp);
+    git(laptop, 'commit', '-qm', 'as an older host did');
+    git(laptop, 'push', '-q');
+    rmSync(temp);
+    await capture(laptop, '0002-20260101-100000.md');
+    assert.deepEqual(remoteFiles(), ['app.txt', 'notes/0001-20260101-100000.md', 'notes/0002-20260101-100000.md']);
+  });
+
   test('both computers capture note 0001: both reach the remote, uncommitted work is untouched', async () => {
     await capture(laptop, '0001-20260101-100000.md');
     writeFileSync(join(desktop, 'app.txt'), 'half-finished edit\n');

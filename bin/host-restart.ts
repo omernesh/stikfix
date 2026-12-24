@@ -30,6 +30,12 @@ export function hostKind(command: string, root: string, plat: NodeJS.Platform = 
   return /[\\/](stikfix-host\.cjs|dist[\\/]host[\\/]src[\\/]index\.js)$/.test(program) ? 'npx' : 'unknown';
 }
 
+/** The port that a host was told to use. Without one it takes the first that is free. */
+export function fixedPort(command: string): number | undefined {
+  const found = /\s--port\s+(\d+)\s*$/.exec(command);
+  return found ? Number(found[1]) : undefined;
+}
+
 /** The process that listens on 127.0.0.1:port, or null if the system does not tell. */
 export function findListener(port: number): { pid: number; command: string } | null {
   const run = (file: string, args: string[]) =>
@@ -125,8 +131,8 @@ export type RestartResult =
   | { kind: 'current'; version: string }
   | { kind: 'restarted'; from: string; port: number }
   | { kind: 'installer'; from: string }
-  | { kind: 'not-stopped'; from: string; reason: string; command: string }
-  | { kind: 'not-started'; from: string };
+  | { kind: 'not-stopped'; from: string; reason: string; command: string; fixedPort?: number }
+  | { kind: 'not-started'; from: string; fixedPort?: number };
 
 export async function restartHost(opts: {
   root: string;
@@ -142,8 +148,10 @@ export async function restartHost(opts: {
   const from = old.version ?? 'an older version';
 
   const owner = findListener(old.port);
+  const port = opts.port ?? (owner ? fixedPort(owner.command) : undefined);
+  const fixed = port === undefined ? {} : { fixedPort: port };
   const notStopped = (reason: string): RestartResult => ({
-    kind: 'not-stopped', from, reason, command: stopCommand(old.port, owner?.pid),
+    kind: 'not-stopped', from, reason, ...fixed, command: stopCommand(old.port, owner?.pid),
   });
   if (!owner) return notStopped('its process could not be found');
   const kind = hostKind(owner.command, root);
@@ -164,13 +172,13 @@ export async function restartHost(opts: {
     return notStopped('it did not react');
   }
 
-  const args = [opts.hostEntry, '--root', root, ...(opts.port !== undefined ? ['--port', String(opts.port)] : [])];
+  const args = [opts.hostEntry, '--root', root, ...(port !== undefined ? ['--port', String(port)] : [])];
   const child = spawn(opts.nodePath, args, { detached: true, stdio: 'ignore', windowsHide: true });
   child.on('error', () => undefined); // reported below: it does not answer
   child.unref();
   let started: RunningHost | null = null;
   await until(async () => (started = await runningHost(root)) !== null, 15_000);
-  return started ? { kind: 'restarted', from, port: (started as RunningHost).port } : { kind: 'not-started', from };
+  return started ? { kind: 'restarted', from, port: (started as RunningHost).port } : { kind: 'not-started', from, ...fixed };
 }
 
 const ALL_PORTS = Array.from({ length: PORT_RANGE_END - PORT_RANGE_START + 1 }, (_, i) => PORT_RANGE_START + i);
