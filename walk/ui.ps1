@@ -12,6 +12,10 @@ public static class M {
     mouse_event(right ? 8u : 2u, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(40); mouse_event(right ? 16u : 4u, 0, 0, 0, IntPtr.Zero); }
 }
 '@
+try {
+  $prov = [Reflection.Assembly]::LoadWithPartialName('UIAutomationClientsideProviders')
+  [Windows.Automation.ClientSettings]::RegisterClientSideProviderAssembly($prov.GetName())
+} catch { [Console]::Error.WriteLine("providers: $_") }
 $A = [Windows.Automation.AutomationElement]
 $T = [Windows.Automation.TreeScope]
 $all = [Windows.Automation.Condition]::TrueCondition
@@ -23,7 +27,8 @@ function Find($c) {
       foreach ($e in @($w.FindAll($T::Descendants, $cond))) {
         try {
           if ($c.match -and $e.Current.Name -notmatch $c.match) { continue }
-          if ($c.role -and $e.Current.ControlType.ProgrammaticName -ne "ControlType.$($c.role)") { continue }
+          $kind = $e.Current.ControlType.ProgrammaticName.Substring(12)
+          if ($c.role -and $kind -ne $c.role -and -not ($c.role -eq 'Button' -and $kind -eq 'Pane')) { continue }
           if ($e.Current.IsOffscreen -or $e.Current.BoundingRectangle.IsEmpty) { continue }
           return $e
         } catch { [Console]::Error.WriteLine("element: $_") }
