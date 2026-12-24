@@ -31,6 +31,9 @@ import { enterDrawMode } from './draw.js';
 import { mapSendOutcome } from '../../lib/error-toast.js';
 import type { SendOutcome } from '../../lib/error-toast.js';
 import { exceedsBodyCap } from '../../lib/payload-size.js';
+import { createDraftKeeper, draftKey } from '../../lib/drafts.js';
+import type { Draft, DraftKeeper } from '../../lib/drafts.js';
+import { draftArea } from './draft-area.js';
 import { renumberThumbnailKinds, nextThumbnailKind } from '../../lib/thumbnail-number.js';
 
 // ---------------------------------------------------------------------------
@@ -111,6 +114,63 @@ function renderThumbnails(container: HTMLElement, items: ThumbnailEntry[], baseO
 // ---------------------------------------------------------------------------
 
 let activeCard: HTMLElement | null = null;
+/** Tells index.ts that the active card is gone. */
+let activeOnDismiss: (() => void) | null = null;
+
+/** The kept draft of each open card. */
+const keepers = new WeakMap<HTMLTextAreaElement, DraftKeeper>();
+
+/** Fill the card from a kept draft, and keep what is written from now on. */
+function keepAsDraft(
+  textarea: HTMLTextAreaElement,
+  thumbStrip: HTMLElement,
+  thumbnails: ThumbnailEntry[],
+  baseOffset: number,
+  element?: ElementContext,
+  draft?: Draft,
+): void {
+  const keeper = createDraftKeeper(draftArea(), () => draftKey(window.location.href), () => ({
+    text: textarea.value,
+    shots: thumbnails.map((t) => ({ kind: t.kind, dataUrl: t.dataUrl })),
+    ...(element ? { element } : {}),
+    requestId: requestIdFor(textarea),
+  }));
+  keepers.set(textarea, keeper);
+  textarea.addEventListener('input', () => keeper.changed());
+  window.addEventListener('pagehide', () => keeper.flush());
+  if (draft) {
+    if (draft.requestId) requestIds.set(textarea, draft.requestId);
+    textarea.value = draft.text;
+    thumbnails.push(...draft.shots);
+    renumberThumbnailKinds(thumbnails, baseOffset);
+    renderThumbnails(thumbStrip, thumbnails, baseOffset);
+    textarea.dispatchEvent(new Event('input')); // enables Send
+  }
+  // Every capture and every removed screenshot changes the strip.
+  new MutationObserver(() => keeper.changed()).observe(thumbStrip, { childList: true });
+}
+
+/** The user sent or discarded this note. Any other way of closing a card keeps the draft. */
+function forgetDraft(textarea: HTMLTextAreaElement): void {
+  keepers.get(textarea)?.clear();
+}
+
+function hasContent(textarea: HTMLTextAreaElement, thumbnails: ThumbnailEntry[]): boolean {
+  return textarea.value.trim() !== '' || thumbnails.length > 0;
+}
+
+export const DRAFT_KEPT = 'Your unsent note is kept. Press + to continue it.';
+
+/** Make room for another card. Returns true when an unsent note was put aside. */
+export function putCardAside(): boolean {
+  if (!activeCard) return false;
+  const textarea = activeCard.querySelector<HTMLTextAreaElement>('#sfx-card-textarea');
+  const kept = !!textarea && (textarea.value.trim() !== '' || !!activeCard.querySelector('.sfx-thumb-wrap'));
+  const onDismiss = activeOnDismiss;
+  closeCard();
+  onDismiss?.();
+  return kept;
+}
 
 // ---------------------------------------------------------------------------
 // openCard — entry point called from index.ts FAB handler
@@ -133,7 +193,8 @@ export function openCard(
   tabId: number,
   onDismiss: () => void,
   showToastFn: (msg: string, isError: boolean) => void,
-  onSent?: () => void
+  onSent?: () => void,
+  draft?: Draft
 ): void {
   // FREE-02: single-card guard (DOM-free decision delegated to card-state.ts)
   // WR-04: if card-state says active but activeCard is null (stale flag after
@@ -232,8 +293,10 @@ export function openCard(
   footer.appendChild(cancelBtn);
   card.appendChild(footer);
 
+  container.querySelector('#sfx-card')?.remove(); // an existing note that is being viewed
   container.appendChild(card);
   activeCard = card;
+  activeOnDismiss = onDismiss;
 
   // Focus textarea on next microtask — after DOM insertion
   Promise.resolve().then(() => textarea.focus());
@@ -342,12 +405,16 @@ export function openCard(
     sendBtn.setAttribute('aria-label', hasText ? 'Send note' : 'Send note (empty)');
   });
 
+  keepAsDraft(textarea, thumbStrip, thumbnails, 0, undefined, draft);
+
   // -------------------------------------------------------------------------
-  // Keyboard: Esc → cancel; Ctrl+Enter (or Cmd+Enter) → send if enabled
+  // Keyboard: Esc → close, keep the draft; Ctrl+Enter (or Cmd+Enter) → send if enabled
   // -------------------------------------------------------------------------
   textarea.addEventListener('keydown', (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
       e.preventDefault();
+      if (textarea.readOnly) return; // being sent
+      if (hasContent(textarea, thumbnails)) showToastFn(DRAFT_KEPT, false);
       _doClose(onDismiss);
     } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
@@ -361,6 +428,7 @@ export function openCard(
   // Cancel button
   // -------------------------------------------------------------------------
   cancelBtn.addEventListener('click', () => {
+    forgetDraft(textarea);
     _doClose(onDismiss);
   });
 
@@ -427,8 +495,11 @@ export function openCard(
  */
 export function closeCard(): void {
   if (activeCard) {
+    const textarea = activeCard.querySelector<HTMLTextAreaElement>('#sfx-card-textarea');
+    if (textarea) keepers.get(textarea)?.flush();
     activeCard.remove();
     activeCard = null;
+    activeOnDismiss = null;
   }
   closeCardState();
 }
@@ -549,6 +620,7 @@ function _doSend(
             const outcome: SendOutcome = { kind: 'ok', file: resp.file, syncError: resp.syncError };
             const spec = mapSendOutcome(outcome);
             showToastFn(spec.message, spec.isError);
+            forgetDraft(textarea);
             _doClose(onDismiss);
             // Phase 6: notify after-Send hook (pin re-fetch) — called AFTER dismiss
             onSent?.();
@@ -649,7 +721,8 @@ export function openElementCard(
   onDismiss: () => void,
   showToastFn: (msg: string, isError: boolean) => void,
   onSent?: () => void,
-  onDiscard?: () => void
+  onDiscard?: () => void,
+  draft?: Draft
 ): void {
   // FREE-02 compatible: single-card guard (shared with openCard via card-state.ts)
   const decision = tryOpenCard();
@@ -758,8 +831,10 @@ export function openElementCard(
   footer.appendChild(discardBtn);
   card.appendChild(footer);
 
+  container.querySelector('#sfx-card')?.remove(); // an existing note that is being viewed
   container.appendChild(card);
   activeCard = card;
+  activeOnDismiss = onDismiss;
 
   // Focus textarea on next microtask — after DOM insertion
   Promise.resolve().then(() => textarea.focus());
@@ -869,12 +944,16 @@ export function openElementCard(
     sendBtn.setAttribute('aria-label', hasText ? 'Send note' : 'Send note (empty)');
   });
 
+  keepAsDraft(textarea, thumbStrip, thumbnails, 1, elementCtx, draft);
+
   // -------------------------------------------------------------------------
-  // Keyboard: Esc → discard; Ctrl+Enter / Cmd+Enter → send if enabled
+  // Keyboard: Esc → close, keep the draft; Ctrl+Enter / Cmd+Enter → send if enabled
   // -------------------------------------------------------------------------
   textarea.addEventListener('keydown', (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
       e.preventDefault();
+      if (textarea.readOnly) return; // being sent
+      if (hasContent(textarea, thumbnails)) showToastFn(DRAFT_KEPT, false);
       _doClose(onDismiss);
       // Discard path (Esc) — re-arm pick mode (onSent owns the Send path)
       onDiscard?.();
@@ -890,6 +969,7 @@ export function openElementCard(
   // Discard button
   // -------------------------------------------------------------------------
   discardBtn.addEventListener('click', () => {
+    forgetDraft(textarea);
     _doClose(onDismiss);
     // Discard path — re-arm pick mode (onSent owns the Send path)
     onDiscard?.();
@@ -1115,6 +1195,7 @@ function _doElementSend(
               const outcome: SendOutcome = { kind: 'ok', file: resp.file, syncError: resp.syncError };
               const spec = mapSendOutcome(outcome);
               showToastFn(spec.message, spec.isError);
+              forgetDraft(textarea);
               _doClose(onDismiss);
               // Sticky-picker UX: re-arm pick mode after a successful element Send
               // so the user can immediately pick the next element (success only —

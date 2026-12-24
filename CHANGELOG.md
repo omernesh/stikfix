@@ -5,6 +5,13 @@ All notable changes to **stikfix** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- **An unsent note is no longer lost ([#37](https://github.com/omernesh/stikfix/issues/37)).** Its text, screenshots and element come back after a reload, a click on a link, Esc, a click on another note, or closing the review tools. Only Send and Cancel end a note. Unsaved changes to an existing note are kept too. Very large screenshots are not kept, and nothing is kept from private windows.
+- Clicking a pin while writing a note no longer disables the + button.
+- A note you are writing stays open when a web app changes the address without reloading the page.
+
 ## [1.8.0] - 2026-12-24
 
 ### Upgrading from 1.7.1 or older
