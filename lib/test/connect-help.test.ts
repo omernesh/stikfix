@@ -7,7 +7,7 @@ import { connectHelp, startFailedHelp } from '../connect-help.js';
 describe('connectHelp', () => {
   test('no host running: offers to start one, and never claims one was found', () => {
     const help = connectHelp({ connected: [] }, 0);
-    assert.equal(help?.message, 'No stikfix host is running.');
+    assert.match(help?.message ?? '', /^The stikfix host is not running\. .*saves your notes/);
     assert.equal(help?.button, 'Start host');
   });
 
