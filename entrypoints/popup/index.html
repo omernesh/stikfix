@@ -19,7 +19,7 @@
       <section id="sfx-pairing-banner" hidden aria-label="Pairing status">
         <div id="sfx-pairing-status" role="status" aria-live="polite" aria-atomic="true"></div>
         <button id="sfx-pair-btn" type="button" hidden></button>
-        <details id="sfx-pairing-details" hidden>
+        <details id="sfx-pairing-details" class="sfx-details" hidden>
           <summary>Details</summary>
           <p id="sfx-pairing-error-detail"></p>
         </details>
@@ -44,6 +44,10 @@
           <span>Sync notes to git</span>
         </label>
         <span id="sfx-gitsync-hint" hidden></span>
+        <details id="sfx-gitsync-details" class="sfx-details" hidden>
+          <summary>Details</summary>
+          <p></p>
+        </details>
       </section>
 
       <!-- Routing line for the active tab -->

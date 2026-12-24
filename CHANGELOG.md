@@ -5,6 +5,11 @@ All notable changes to **stikfix** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- **When git sync fails, stikfix says in one sentence what is wrong and what to do.** What git itself says is behind "Details". Passwords in git addresses are no longer shown.
+
 ## [1.9.0] - Unreleased
 
 ### Updating

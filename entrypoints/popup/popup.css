@@ -503,6 +503,10 @@ body {
   line-height: 1.4;
 }
 
+#sfx-gitsync-details {
+  margin-left: 20px;
+}
+
 #sfx-gitsync-hint.sfx-gitsync-hint--error {
   color: #f87171;
 }
@@ -613,11 +617,11 @@ body {
 }
 
 /* Error details disclosure */
-#sfx-pairing-details {
+.sfx-details {
   margin-top: 4px;
 }
 
-#sfx-pairing-details summary {
+.sfx-details summary {
   font-size: 11px;
   color: #9aa3b2;
   cursor: pointer;
@@ -625,24 +629,27 @@ body {
   list-style: none;
 }
 
-#sfx-pairing-details summary::-webkit-details-marker {
+.sfx-details summary::-webkit-details-marker {
   display: none;
 }
 
-#sfx-pairing-details summary::before {
+.sfx-details summary::before {
   content: '▸ ';
   font-size: 9px;
 }
 
-details[open] #sfx-pairing-details summary::before {
+.sfx-details[open] summary::before {
   content: '▾ ';
 }
 
-#sfx-pairing-error-detail {
+.sfx-details p {
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre-wrap;
   font-family: ui-monospace, 'Cascadia Code', 'Courier New', monospace;
   font-size: 10px;
   color: #9aa3b2;
-  word-break: break-all;
+  word-break: break-word;
   padding: 4px 0;
   line-height: 1.5;
 }

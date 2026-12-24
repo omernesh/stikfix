@@ -78,8 +78,8 @@ export default defineContentScript({
       onMount(container: HTMLElement) {
         // Shared toast adapter — defined ABOVE mountChip so it is in scope for
         // the picker handler (onPickerClick) passed as mountChip's 3rd arg (D-01/D-08)
-        const toast = (msg: string, isError: boolean) =>
-          showToast(container, msg, isError);
+        const toast = (msg: string, isError: boolean, details?: string) =>
+          showToast(container, msg, isError, details);
 
         // onMount-scoped mutable: holds the resolved tabId so the picker handler
         // (which is synchronously passed to mountChip) can close over it once resolved.

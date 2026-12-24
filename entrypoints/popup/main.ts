@@ -19,6 +19,7 @@
 import { SFX_MSG, SFX_LIST_RECENT, SFX_START_HOST, isLaunchable } from '../../lib/types.js';
 import type { HostEntry, MsgPairNative, MsgListRecent, MsgStartHost, RecentProject, MsgListRecentResponse } from '../../lib/types.js';
 import { sfxPrefs, loadGitSync } from '../../lib/storage.js';
+import { explainSyncError } from '../../lib/git-error.js';
 import { gitSyncEnabled, withGitSync } from '../../lib/git-sync-prefs.js';
 import { hostRoot } from '../../lib/host-match.js';
 import { connectHelp, startFailedHelp, type ConnectHelp, type ConnectState } from '../../lib/connect-help.js';
@@ -35,6 +36,7 @@ const toggleErrorEl = document.getElementById('sfx-toggle-error') as HTMLElement
 const hintsCheckbox = document.getElementById('sfx-hints-checkbox') as HTMLInputElement;
 const gitsyncCheckbox = document.getElementById('sfx-gitsync-checkbox') as HTMLInputElement;
 const gitsyncHintEl = document.getElementById('sfx-gitsync-hint') as HTMLElement;
+const gitsyncDetailsEl = document.getElementById('sfx-gitsync-details') as HTMLDetailsElement;
 const routingLineEl = document.getElementById('sfx-routing-line')!;
 
 // Recent projects section
@@ -469,10 +471,13 @@ let activeProject: ActiveProject | null = null;
 function hideGitSyncHint(): void {
   gitsyncHintEl.hidden = true;
   gitsyncHintEl.textContent = '';
+  gitsyncDetailsEl.hidden = true;
   gitsyncHintEl.classList.remove('sfx-gitsync-hint--error');
 }
 
-function showGitSyncHint(text: string, isError: boolean): void {
+function showGitSyncHint(text: string, isError: boolean, details = ''): void {
+  gitsyncDetailsEl.hidden = !details;
+  gitsyncDetailsEl.querySelector('p')!.textContent = details;
   gitsyncHintEl.textContent = text;
   gitsyncHintEl.hidden = false;
   gitsyncHintEl.classList.toggle('sfx-gitsync-hint--error', isError);
@@ -519,10 +524,8 @@ async function probeGitStatus(project: ActiveProject): Promise<void> {
   if (resp.privateFilesWarning) {
     showGitSyncHint(resp.privateFilesWarning, true);
   } else if (resp.gitSyncStatus && resp.gitSyncStatus.ok === false) {
-    showGitSyncHint(
-      'Last sync failed' + (resp.gitSyncStatus.error ? ': ' + resp.gitSyncStatus.error : ''),
-      true
-    );
+    const { text, details } = explainSyncError(resp.gitSyncStatus.error ?? '');
+    showGitSyncHint(`The last sync failed. ${text}`, true, details);
   } else {
     hideGitSyncHint();
   }

@@ -193,7 +193,7 @@ export function openCard(
   container: HTMLElement,
   tabId: number,
   onDismiss: () => void,
-  showToastFn: (msg: string, isError: boolean) => void,
+  showToastFn: (msg: string, isError: boolean, details?: string) => void,
   onSent?: () => void,
   draft?: Draft
 ): void {
@@ -545,7 +545,7 @@ function _doSend(
   tabId: number,
   thumbnails: ThumbnailEntry[],
   onDismiss: () => void,
-  showToastFn: (msg: string, isError: boolean) => void,
+  showToastFn: (msg: string, isError: boolean, details?: string) => void,
   onSent?: () => void
 ): void {
   sendBtn.disabled = true;
@@ -620,7 +620,7 @@ function _doSend(
           if (resp.ok) {
             const outcome: SendOutcome = { kind: 'ok', file: resp.file, serial: resp.serial, syncError: resp.syncError };
             const spec = mapSendOutcome(outcome);
-            showToastFn(spec.message, spec.isError);
+            showToastFn(spec.message, spec.isError, spec.details);
             forgetDraft(textarea);
             _doClose(onDismiss);
             // Phase 6: notify after-Send hook (pin re-fetch) — called AFTER dismiss
@@ -720,7 +720,7 @@ export function openElementCard(
   tabId: number,
   elementCtx: ElementContext,
   onDismiss: () => void,
-  showToastFn: (msg: string, isError: boolean) => void,
+  showToastFn: (msg: string, isError: boolean, details?: string) => void,
   onSent?: () => void,
   onDiscard?: () => void,
   draft?: Draft
@@ -1052,7 +1052,7 @@ function _doElementSend(
   container: HTMLElement,
   thumbnails: ThumbnailEntry[],
   onDismiss: () => void,
-  showToastFn: (msg: string, isError: boolean) => void,
+  showToastFn: (msg: string, isError: boolean, details?: string) => void,
   onSent?: () => void
 ): void {
   // Step 1: disable controls
@@ -1202,7 +1202,7 @@ function _doElementSend(
             if (resp.ok) {
               const outcome: SendOutcome = { kind: 'ok', file: resp.file, serial: resp.serial, syncError: resp.syncError };
               const spec = mapSendOutcome(outcome);
-              showToastFn(spec.message, spec.isError);
+              showToastFn(spec.message, spec.isError, spec.details);
               forgetDraft(textarea);
               _doClose(onDismiss);
               // Sticky-picker UX: re-arm pick mode after a successful element Send

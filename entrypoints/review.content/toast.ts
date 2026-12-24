@@ -18,10 +18,11 @@
  * Error: role="alert", aria-live="assertive", persists until × is clicked.
  *
  * @param container  The shadow-root container from createShadowRootUi onMount
- * @param msg        Message text (truncated to 200 chars; goes into textContent only)
+ * @param msg        Message text (cut off at 400 characters; goes into textContent only)
  * @param isError    true → error style + persistent; false → success + auto-dismiss
+ * @param details    Longer text behind "Details", for messages that stay
  */
-export function showToast(container: HTMLElement, msg: string, isError: boolean): void {
+export function showToast(container: HTMLElement, msg: string, isError: boolean, details?: string): void {
   // Build toast via createElement/textContent — INVARIANT C
   const toast = document.createElement('div');
   toast.className = isError ? 'sfx-toast sfx-toast-error' : 'sfx-toast';
@@ -45,7 +46,17 @@ export function showToast(container: HTMLElement, msg: string, isError: boolean)
   const msgSpan = document.createElement('span');
   msgSpan.className = 'sfx-toast-msg';
   // Truncate + textContent only — T-04-03 (resp.file / resp.error are host-derived)
-  msgSpan.textContent = msg.slice(0, 200);
+  msgSpan.textContent = msg.slice(0, 400);
+  if (details) {
+    const more = document.createElement('details');
+    more.className = 'sfx-toast-details';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Details';
+    const text = document.createElement('pre');
+    text.textContent = details;
+    more.append(summary, text);
+    msgSpan.append(more);
+  }
   body.appendChild(msgSpan);
 
   toast.appendChild(body);
