@@ -136,7 +136,7 @@ function keepAsDraft(
     text: textarea.value,
     shots: thumbnails.map((t) => ({ kind: t.kind, dataUrl: t.dataUrl })),
     ...(element ? { element } : {}),
-  }), tabId);
+  }), tabId, draft);
   keepers.set(textarea, keeper);
   textarea.addEventListener('input', () => keeper.changed());
   window.addEventListener('pagehide', () => keeper.flush());

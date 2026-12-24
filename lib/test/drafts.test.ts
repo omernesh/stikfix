@@ -20,11 +20,11 @@ const B = draftPlace('http://shop.test/b');
 
 const load = (area: DraftArea, place: string) => takeDraft(area, place, { busy: [] });
 const at = (place: string, requestId = 'r1') => `${place}|${requestId}`;
-const kept = (text: string, more: Partial<Draft> = {}): Draft => ({ text, shots: [], requestId: 'r1', savedAt: 1, ...more });
+const kept = (text: string, more: Partial<Draft> = {}): Draft => ({ text, shots: [], requestId: 'r1', place: A, savedAt: 1, ...more });
 
-function keeperFor(area: DraftArea, requestId = 'r1', tabId?: number) {
+function keeperFor(area: DraftArea, requestId = 'r1', tabId?: number, from?: Draft) {
   const state = { text: '', shots: [] as { kind: string; dataUrl: string }[], key: A };
-  const keeper = createDraftKeeper(area, () => state.key, () => requestId, () => ({ text: state.text, shots: [...state.shots] }), tabId);
+  const keeper = createDraftKeeper(area, () => state.key, () => requestId, () => ({ text: state.text, shots: [...state.shots] }), tabId, from);
   const type = async (text: string) => {
     state.text = text;
     keeper.changed();
@@ -97,6 +97,20 @@ test('the draft follows the page address, and never replaces another draft', asy
   await other.type('two more');
   assert.deepEqual(Object.keys(data).sort(), [at(B), at(B, 'r2')]);
   assert.deepEqual([data[at(B)], data[at(B, 'r2')]].map((d) => (d as Draft).text), ['one more', 'two more']);
+});
+
+test('a restored draft also moves when the address changes before it is saved again', async () => {
+  const { area, data } = memory();
+  await keeperFor(area).type('one');
+  const restored = keeperFor(area, 'r1', 1, (await load(area, A))!);
+  restored.state.key = B;
+  await restored.type('one');
+  assert.deepEqual(Object.keys(data), [at(B)]);
+  const again = keeperFor(area, 'r1', 1, (await load(area, B))!);
+  again.state.key = A;
+  again.keeper.clear();
+  await again.keeper.settled();
+  assert.deepEqual(data, {});
 });
 
 test('gives up screenshots before it gives up the text', async () => {

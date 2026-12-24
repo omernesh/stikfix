@@ -17,6 +17,8 @@ export interface Draft {
   base?: string;
   /** Tells drafts apart, and lets the host recognize a note whose reply never arrived. */
   requestId: string;
+  /** Where it was kept last, see draftPlace(). */
+  place: string;
   /** The tab it was written in. */
   tabId?: number;
   savedAt: number;
@@ -125,7 +127,7 @@ export async function pruneDrafts(area: DraftArea, now: number): Promise<void> {
   if (old.length > 0) await area.remove(old);
 }
 
-export type DraftContent = Omit<Draft, 'savedAt' | 'requestId' | 'tabId'>;
+export type DraftContent = Omit<Draft, 'savedAt' | 'requestId' | 'place' | 'tabId'>;
 
 export interface DraftKeeper {
   /** Something was typed or captured: save shortly. */
@@ -140,7 +142,7 @@ export interface DraftKeeper {
 
 /**
  * Saves what `read` returns as the draft `requestId()` of `place()`. When the address changes
- * under an open note, the draft moves along.
+ * under an open note, the draft moves along. `from` is the draft that the note goes on with.
  */
 export function createDraftKeeper(
   area: DraftArea,
@@ -148,8 +150,9 @@ export function createDraftKeeper(
   requestId: () => string,
   read: () => DraftContent,
   tabId?: number,
+  from?: Pick<Draft, 'place' | 'requestId'>,
 ): DraftKeeper {
-  let current: string | undefined;
+  let current = from && keyOf(from.place, from.requestId);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let cleared = false;
   let queue: Promise<void> = Promise.resolve();
@@ -176,8 +179,8 @@ export function createDraftKeeper(
     if (timer === undefined) return;
     clearTimeout(timer);
     timer = undefined;
-    const draft = { ...read(), requestId: requestId(), tabId };
-    const wanted = keyOf(place(), draft.requestId);
+    const draft = { ...read(), requestId: requestId(), place: place(), tabId };
+    const wanted = keyOf(draft.place, draft.requestId);
     enqueue(() => save(draft, wanted));
   }
 
