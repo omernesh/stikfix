@@ -96,7 +96,7 @@ status: unread</pre>
 
 1. Stop and tell me if you don't run on my own computer. If the folder C:\Program Files\Stikfix exists, stikfix is already installed with its Windows installer: skip steps 2 and 3, and in step 5 use its "extension" folder. Otherwise you need Node.js 20 or newer: if it is missing, stop and tell me.
 2. In my home folder, run: npx --yes stikfix@latest init
-3. Start the host the way the output says, in the background, so that it keeps running without you. Then check that http://127.0.0.1:39240/status answers. If that port is taken, the host uses the next free one, up to 39260.
+3. If a stikfix host of an older version is already running (its /status shows "app":"stikfix" and the version, see the address below), stop that one process first, and no other. Then start the host the way the output says, in the background, so that it keeps running without you. Then check that http://127.0.0.1:39240/status answers. If that port is taken, the host uses the next free one, up to 39260.
 4. The installation has put a skill for Claude Code in .claude/skills/review-notes/SKILL.md in my home folder. If you are another agent, read that file and add its instructions where you load your own skills or global instructions from, for all projects, so that you follow them when I say "read my notes". Add a name and a description if your format needs them. Don't change or remove anything I already have there.
 5. I have to add the extension to the browser myself. Give me these steps, with the full path of the folder: open chrome://extensions or edge://extensions, turn on Developer mode and leave it on, click "Load unpacked" and pick the stikfix-extension folder in my home folder.
 6. Tell me what you installed and changed, and what didn't work. Then tell me how to try it: open my app, click stikfix, "Enter Review Mode", write a note, and say "read my notes" to you in that project.</pre><button type="button" data-copy="prompt" hidden>Copy</button></div>
@@ -127,7 +127,7 @@ status: unread</pre>
 <section class="band" id="update"><div class="in">
   <h2>Update</h2>
   <div class="facts">
-    <div><h3>Installed with the command</h3><p>Run the same command again in your home folder, then restart the host. The extension reloads itself once no note is open.</p></div>
+    <div><h3>Installed with the command</h3><p>Run the same command again in your home folder, then restart the host. On Windows, right-click the stikfix icon next to the clock, choose <strong>Stop host</strong>, and open <strong>Stikfix Host</strong> on your desktop. On a Mac or Linux, run <code>pkill -f 'stikfix.*[-]-root'</code> and start the host as before. The extension reloads itself once no note is open.</p></div>
     <div><h3>Installed with the Windows installer</h3><p>When a new version is out, right-click the stikfix icon next to the clock and choose <strong>Update Stikfix</strong>. You don't have to uninstall anything. Only if you want to switch to the command, stop the host and uninstall stikfix in Windows first.</p></div>
     <div><h3>Coming from 1.7.1 or older</h3><p>The extension has a new ID, so load it once by hand as described above. Your notes stay where they are.</p></div>
     <div><h3>Where your notes go</h3><p>stikfix saves them as files on your computer. It has no account and no server. A coding agent that reads them sends their content, screenshots included, to its AI provider. "Sync notes to git", off by default, pushes them to your repository. stikfix also checks GitHub for new versions.</p></div>
