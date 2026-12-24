@@ -3,12 +3,21 @@ const fs = require('fs'), path = require('path'), http = require('http'), { spaw
 const setup = process.argv[2], out = path.resolve('shots'); fs.mkdirSync(out, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => { const s = a.join(' '); console.log(s); fs.appendFileSync(out + '/log.txt', s + '\n'); };
-const ps = spawn('powershell', ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'ui.ps1')], { stdio: ['pipe', 'pipe', 'inherit'] });
-let buf = '', waiting = [];
-ps.stdout.on('data', (d) => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); if (l.trim()) waiting.shift()?.(JSON.parse(l)); } });
-const ui = (op, o = {}) => new Promise((res, rej) => { waiting.push((m) => (m.ok ? res(m.r) : rej(Error(m.r)))); ps.stdin.write(JSON.stringify({ op, ...o }) + '\n'); });
+let ps, buf, waiting;
+function startUi() {
+  buf = ''; waiting = [];
+  const me = ps = spawn('powershell', ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'ui.ps1')], { stdio: ['pipe', 'pipe', 'inherit'] });
+  me.stdout.on('data', (d) => { if (me !== ps) return; buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); if (l.trim()) waiting.shift()?.(JSON.parse(l)); } });
+}
+startUi();
+const ui = (op, o = {}) => new Promise((res, rej) => {
+  const t0 = Date.now(), limit = 25000 + (o.wait ?? 8) * 1000;
+  const timer = setTimeout(() => { log('   STUCK', op, JSON.stringify(o)); ps.kill(); startUi(); rej(Error('stuck: ' + op)); }, limit);
+  waiting.push((m) => { clearTimeout(timer); const ms = Date.now() - t0; if (ms > 4000) log(`   slow ${op} ${o.name ?? o.match ?? ''} ${ms} ms`); m.ok ? res(m.r) : rej(Error(m.r)); });
+  ps.stdin.write(JSON.stringify({ op, ...o }) + '\n');
+});
 let n = 0; const shot = async (name) => { const f = `${String(++n).padStart(2, '0')}-${name}.png`; await ui('shot', { path: path.join(out, f) }); log('   shot', f); };
-async function step(name, fn) { log(`\n## ${name}`); try { await fn(); } catch (e) { log('   PROBLEM', e.message.split('\n')[0]); await shot('problem').catch(() => {}); } }
+async function step(name, fn) { log(`\n## ${name}`); const t = Date.now(); try { await Promise.race([fn(), sleep(90000).then(() => { throw Error('step took over 90 s'); })]); log('   took', Math.round((Date.now() - t) / 1000), 's'); } catch (e) { log('   PROBLEM', e.message.split('\n')[0]); await shot('problem').catch(() => {}); } }
 const HOME = process.env.USERPROFILE, DESK = HOME + '\\Desktop', PF = process.env.ProgramFiles, UD = HOME + '\\walk-profile';
 const page1 = (t, c) => `<!doctype html><title>${t}</title><style>body{font:18px sans-serif;margin:40px;background:${c}}nav a{margin-right:20px}.card{border:1px solid #bbb;padding:20px;margin:20px 0;width:420px;background:#fff}button{padding:10px 18px}</style><nav><a href="/">Home</a><a href="/about">About</a></nav><h1>${t}</h1><div class=card><h2>Blue mug</h2><p>12.50</p><button id=buy>Add to cart</button></div>`;
 const serve = (p, t, c) => http.createServer((q, s) => { s.setHeader('content-type', 'text/html'); s.end(page1(t, c)); }).listen(p);
@@ -42,6 +51,7 @@ async function pickFolder(name) { // Windows' own dialog
 }
 async function newNote(p, text) { await p.locator('#sfx-fab').click(); await sleep(500); await p.locator('#sfx-card-textarea').pressSequentially(text, { delay: 15 }); }
 
+setTimeout(() => { log('OVERALL LIMIT'); process.exit(0); }, 9 * 60000);
 (async () => {
   for (const d of ['myapp', 'shop']) fs.mkdirSync(`${DESK}\\${d}`, { recursive: true });
   serve(3000, 'My app', '#eef'); serve(4000, 'Shop', '#efe');
