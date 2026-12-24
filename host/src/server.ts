@@ -272,7 +272,7 @@ async function handleListAnnotations(
     allUrls: params.get('scope') === 'all',
     includeDone: params.get('done') === '1',
   });
-  sendJson(res, 200, { ok: true, pins });
+  sendJson(res, 200, { ok: true, pins, version: VERSION });
 }
 
 /**

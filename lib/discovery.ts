@@ -47,6 +47,7 @@ export async function probePort(port: number): Promise<HostEntry> {
     const data = (await resp.json()) as {
       app: string;
       name: string;
+      version?: string;
       notesDir: string;
       root?: string;
       origins?: string[];
@@ -64,6 +65,7 @@ export async function probePort(port: number): Promise<HostEntry> {
       notesDir: data.notesDir,
       token: null, // null until the host is paired
       ...(typeof data.root === 'string' ? { root: data.root } : {}),
+      ...(typeof data.version === 'string' ? { version: data.version } : {}),
       ...(data.update?.latestVersion ? { latestVersion: data.update.latestVersion } : {}),
     };
   } finally {
