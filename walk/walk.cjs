@@ -62,7 +62,7 @@ setTimeout(() => { log('OVERALL LIMIT'); process.exit(0); }, 9 * 60000);
     for (let i = 0; i < 90; i++) {
       await sleep(1000);
       const names = await ui('names', { win: '^Setup - |Setup$|^Select Setup' });
-      if (names && names !== last && !/Extracting|Installing\n/.test(names)) { last = names; await shot('setup'); log('   names:', names.replace(/\n/g, ' ; ').slice(0, 700)); }
+      if (names && names !== last && !/Extracting|Installing\n/.test(names)) { last = names; if (names.includes('Next steps')) await sleep(8000); await shot('setup'); log('   names:', names.replace(/\n/g, ' ; ').slice(0, 700)); }
       if (await ui('has', { win: 'Setup', name: 'Finish', role: 'Button', wait: 0.1 })) { await shot('setup-finish'); await ui('click', { win: 'Setup', name: 'Finish' }); break; }
       for (const b of ['Install', 'Next', 'Next >', 'OK', 'Yes']) if (await ui('has', { win: 'Setup', name: b, role: 'Button', wait: 0.1 })) { await ui('click', { win: 'Setup', name: b, role: 'Button' }).catch(() => {}); break; }
     }
@@ -71,7 +71,7 @@ setTimeout(() => { log('OVERALL LIMIT'); process.exit(0); }, 9 * 60000);
   });
   if (!fs.existsSync(PF + '\\Stikfix\\stikfix-host.exe')) { log('NOT INSTALLED, stop'); process.exit(0); }
   await step('Restart the browser: is the extension there?', async () => {
-    await openChrome('chrome://extensions'); await sleep(8000); await shot('extensions-page');
+    await openChrome(); await ctx.pages()[0].goto('chrome://extensions'); await sleep(5000); await shot('extensions-page');
   });
   await step('Load it by hand, as the last setup page says', async () => {
     const p = ctx.pages().find((x) => x.url().startsWith('chrome://extensions'));
@@ -80,6 +80,7 @@ setTimeout(() => { log('OVERALL LIMIT'); process.exit(0); }, 9 * 60000);
     await ui('click', { name: 'Select Folder', role: 'Button' }); await sleep(5000); await shot('after-load');
     log('   tabs:', ctx.pages().map((x) => x.url()).join(' , '));
   });
+  if (!ctx.pages().some((x) => x.url().startsWith('chrome-extension:')) && !(await ctx.pages()[0].locator('extensions-item').count())) { log('NO EXTENSION, stop'); process.exit(0); }
   let p1;
   await step('Open the app and the popup', async () => {
     p1 = await ctx.newPage(); await p1.goto('http://localhost:3000/'); await p1.bringToFront(); await sleep(1000);
@@ -137,7 +138,7 @@ setTimeout(() => { log('OVERALL LIMIT'); process.exit(0); }, 9 * 60000);
     await ui('click', { name: 'OK', role: 'Button', wait: 5 }).catch(() => {}); await sleep(1000);
     log('   left in Program Files:', fs.existsSync(PF + '\\Stikfix') ? fs.readdirSync(PF + '\\Stikfix') : 'nothing'); log('   notes:', notesIn(DESK + '\\myapp'), notesIn(DESK + '\\shop'));
     await ui('front', { win: 'Google Chrome' }); await openPopup(); await shot('popup-after-uninstall'); await ui('keys', { keys: '{ESC}' });
-    await closeChrome(); await openChrome('chrome://extensions'); await sleep(3000); await shot('extensions-after-uninstall');
+    await closeChrome(); await openChrome(); await ctx.pages()[0].goto('chrome://extensions'); await sleep(3000); await shot('extensions-after-uninstall');
   });
   try { await browser.close(); } catch {} ps.stdin.end(); process.exit(0);
 })();
