@@ -5,7 +5,10 @@ All notable changes to **stikfix** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.10.0] - Unreleased
+
+### Updating
+- As with 1.9.0: click the update in the tray icon, or run `npx --yes stikfix@latest init`. Your notes, folders and settings stay as they are.
 
 ### Added
 - **Everything except drawing on a screenshot works with the keyboard alone.** Notes, the list and the popup can be reached with Tab. **Alt+Shift+K** goes to the toolbar in Review Mode; you can change it at `chrome://extensions/shortcuts`.
