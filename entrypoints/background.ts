@@ -632,14 +632,18 @@ async function handleListAnnotations(
 async function handleEditAnnotation(
   tabId: number,
   serial: string,
-  comment: string
-): Promise<{ ok: true } | { ok: false; error: string }> {
+  comment: string,
+  base?: string
+): Promise<{ ok: true } | { ok: false; error?: string; changedTo?: string }> {
   const relayed = await relayForTab(tabId, `/annotation/${encodeURIComponent(serial)}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ comment }),
+    body: JSON.stringify({ comment, base }),
   });
-  return relayed.ok ? { ok: true } : relayed;
+  if (!relayed.ok) return relayed;
+  // Not saved because the note was changed elsewhere: pass its text on.
+  const reply = (await relayed.resp.json().catch(() => null)) as { changedTo?: unknown } | null;
+  return typeof reply?.changedTo === 'string' ? { ok: false, changedTo: reply.changedTo } : { ok: true };
 }
 
 async function handleDeleteAnnotation(
@@ -1352,7 +1356,7 @@ chrome.runtime.onMessage.addListener(
           sendResponse({ ok: false, error: 'forbidden' });
           return true;
         }
-        handleEditAnnotation(editMsg.tabId, editMsg.serial, editMsg.comment)
+        handleEditAnnotation(editMsg.tabId, editMsg.serial, editMsg.comment, editMsg.base)
           .then(sendResponse)
           .catch((err: unknown) =>
             sendResponse({ ok: false, error: String(err) })

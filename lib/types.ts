@@ -151,6 +151,8 @@ export interface MsgEditAnnotation {
   tabId: number;
   serial: string;
   comment: string;
+  /** The note's text when the edit began. */
+  base?: string;
 }
 
 export interface MsgDeleteAnnotation {

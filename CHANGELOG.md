@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **An unsent note is no longer lost ([#37](https://github.com/omernesh/stikfix/issues/37)).** Its text, screenshots and element come back after a reload, a click on a link, Esc, a click on another note, or closing the review tools. Only Send and Cancel end a note. Unsaved changes to an existing note are kept too. Very large screenshots are not kept, and nothing is kept from private windows.
+- **Saving an edit no longer overwrites a change made elsewhere ([#39](https://github.com/omernesh/stikfix/issues/39)).** When an agent, another computer or another tab changed the note in the meantime, stikfix shows both texts and asks you to save again.
 - Clicking a pin while writing a note no longer disables the + button.
 - A note you are writing stays open when a web app changes the address without reloading the page.
 

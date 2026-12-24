@@ -23,6 +23,7 @@ import { DRAFT_KEPT, putCardAside } from './card.js';
 import { draftArea } from './draft-area.js';
 import { createDraftKeeper, draftKey, editToRestore, loadDraft } from '../../lib/drafts.js';
 import { SFX_LIST_ANNOTATIONS, SFX_EDIT_ANNOTATION, SFX_DELETE_ANNOTATION, SFX_GET_SCREENSHOT } from '../../lib/types.js';
+import type { MsgEditAnnotation } from '../../lib/types.js';
 import { computePinPosition } from '../../lib/pin-position.js';
 import { mapSendOutcome } from '../../lib/error-toast.js';
 
@@ -513,7 +514,21 @@ export function openPinCard(
 
     // Unsaved changes survive everything but Save and Discard, like a new note.
     const key = draftKey(data.url, data.serial);
-    const base = data.text;
+    let base = data.text;
+
+    /** Show another version of the text under the editor, to read and copy from. */
+    const showOtherText = (message: string, text: string): void => {
+      body.querySelectorAll('.sfx-old-draft-label, .sfx-old-draft').forEach((el) => el.remove());
+      const label = document.createElement('p');
+      label.className = 'sfx-old-draft-label';
+      label.textContent = message;
+      const other = document.createElement('textarea');
+      other.className = 'sfx-old-draft';
+      other.readOnly = true;
+      other.value = text;
+      other.setAttribute('aria-label', message);
+      body.append(label, other);
+    };
     const keeper = createDraftKeeper(draftArea(), () => key, () => ({
       text: textarea.value === base ? '' : textarea.value,
       shots: [],
@@ -526,15 +541,7 @@ export function openPinCard(
       if (!draft || what === 'none' || textarea.value !== base) return;
       if (what === 'outdated') {
         // Show it, but never let Save write it over a text it was not made for.
-        const label = document.createElement('p');
-        label.className = 'sfx-old-draft-label';
-        label.textContent = 'This note has changed since you edited it. Your unsaved text was:';
-        const old = document.createElement('textarea');
-        old.className = 'sfx-old-draft';
-        old.readOnly = true;
-        old.value = draft.text;
-        old.setAttribute('aria-label', 'Your earlier unsaved text');
-        body.append(label, old);
+        showOtherText('This note has changed since you edited it. Your unsaved text was:', draft.text);
         return;
       }
       textarea.value = draft.text;
@@ -605,8 +612,9 @@ export function openPinCard(
           tabId,
           serial: data.serial,
           comment: newText,
-        } as { type: string; tabId: number; serial: string; comment: string },
-        (resp: { ok: boolean; error?: string } | undefined) => {
+          base,
+        } satisfies MsgEditAnnotation,
+        (resp: { ok: boolean; error?: string; changedTo?: string } | undefined) => {
           if (chrome.runtime.lastError || !resp) {
             showToastFn(
               'Extension error: ' + (chrome.runtime.lastError?.message ?? 'no response'),
@@ -628,7 +636,17 @@ export function openPinCard(
             card.remove();
             document.removeEventListener('keydown', onKeyDown);
           } else {
-            showToastFn(resp.error ?? 'Save failed', true);
+            if (resp.changedTo !== undefined) {
+              // Changed by an agent, another computer or another tab. The user has now seen
+              // that text, so saving once more replaces it on purpose.
+              base = resp.changedTo;
+              data.text = resp.changedTo;
+              showOtherText('This note was changed elsewhere. It now says the text below. Save again to replace it.', resp.changedTo);
+              keeper.changed();
+              showToastFn('Not saved: the note was changed elsewhere', true);
+            } else {
+              showToastFn(resp.error ?? 'Save failed', true);
+            }
             saveBtn.disabled = false;
             saveBtn.textContent = 'Save';
             discardBtn.disabled = false;
