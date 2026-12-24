@@ -63,7 +63,9 @@ Set-Content "$notes\notes\0001-test.md" 'keep me'
 
 Write-Host "`n== Upgrade to $Version"
 Check-Program $setup
-Invoke-Setup $setup
+$log = "$env:TEMP\stikfix-setup.log"
+Invoke-Setup $setup "/LOG=$log"
+Check 'setup sees that it runs for the account that started it' ([bool] (Select-String 'Account check: 0$' $log))
 foreach ($key in $policies) {
   $entries = Get-Entries $key
   Check "new extension once in $key" (@($entries -like "$newId;*").Count -eq 1)

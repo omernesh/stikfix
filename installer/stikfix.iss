@@ -103,6 +103,41 @@ begin
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM stikfix-host.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
 
+{ Whether the account that approved the administrator prompt is the one that started setup.
+  Setup registers the host, autostart and the notes folder for the account it runs as. On a
+  Windows account without administrator rights that is the other person's. When this cannot
+  be found out, setup goes on. }
+function RunsAsStarter(): Boolean;
+var
+  Account: String;
+  ResultCode: Integer;
+begin
+  Account := GetEnv('USERDOMAIN') + '\' + GetEnv('USERNAME');
+  ResultCode := -1;
+  try
+    if not ExecAsOriginalUser(ExpandConstant('{sys}\cmd.exe'),
+         '/d /c "if /i "%USERDOMAIN%\%USERNAME%"=="' + Account + '" (exit 0) else (exit 77)"',
+         '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+      ResultCode := -1;
+  except
+    ResultCode := -1;
+  end;
+  Log('Account check: ' + IntToStr(ResultCode));
+  Result := ResultCode <> 77;
+end;
+
+function InitializeSetup(): Boolean;
+begin
+  { Silent updates go on as before: they answer Yes. }
+  Result := RunsAsStarter() or (SuppressibleMsgBox(
+    'Setup is running as another Windows account: ' + GetUserNameString() + '.' + #13#10 + #13#10
+    + 'Stikfix would be set up for that account, not for yours. You can use this command instead. '
+    + 'It needs Node.js but no administrator rights:' + #13#10 + #13#10
+    + 'npx --yes stikfix@latest init' + #13#10 + #13#10
+    + 'Install for ' + GetUserNameString() + ' anyway?',
+    mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDYES) = IDYES);
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   StopHost();
