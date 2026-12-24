@@ -32,10 +32,9 @@
   },
   "files": [
     ".output/chrome-mv3",
-    "dist/host/src",
-    "dist/lib/pin-position.js",
     "dist/host/stikfix-init.cjs",
     "dist/host/stikfix-native.cjs",
+    "dist/host/stikfix-host.cjs",
     "public/icon",
     "skill/SKILL.md",
     "README.md",
@@ -46,7 +45,7 @@
   },
   "scripts": {
     "dev": "wxt",
-    "build:host-bin": "npx esbuild bin/stikfix.ts --platform=node --format=cjs --bundle \"--external:node:*\" \"--loader:.md=text\" --outfile=dist/host/stikfix-init.cjs && npx esbuild host/src/native-host.ts --platform=node --format=cjs --bundle \"--external:node:*\" --outfile=dist/host/stikfix-native.cjs",
+    "build:host-bin": "node scripts/build-host-bin.mjs",
     "build": "wxt build && tsc -p tsconfig.host.json && npm run build:host-bin",
     "build:firefox": "wxt build -b firefox && tsc -p tsconfig.host.json && npm run build:host-bin",
     "host": "node dist/host/src/index.js",

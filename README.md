@@ -74,7 +74,7 @@ stikfix keeps itself current with **no reinstalling by hand**:
 
 - **Extension, installed by the browser** — updates itself. It looks for a new release when the browser starts and every hour, and installs it as soon as no note is open, so an update never costs you text you are typing.
 - **Extension, loaded by hand** — the browser never updates these copies, but stikfix does: when newer files appear in the folder you loaded, it reloads itself. With the Windows installer that happens when you click the tray update; from source, after `git pull` and `npm run build`. The popup shows your version and tells you when a newer one is out.
-- **Host** — checks GitHub for a newer release on startup and every ~6 hours. When one is available, the **system-tray icon** shows an *update available* balloon and an **Update Stikfix (vX.Y.Z)** item in its right-click menu. Click it and stikfix downloads the new installer, **verifies its SHA-256**, and runs it (one Windows permission prompt) to replace and restart the host — your notes folder and settings are preserved.
+- **Host** — checks GitHub for a newer release on startup and every ~6 hours. When one is available, the **system-tray icon** shows an *update available* balloon and an **Update Stikfix (vX.Y.Z)** item in its right-click menu. Click it and stikfix downloads the new installer, **verifies its SHA-256**, and runs it (one Windows permission prompt) to replace and restart the host — your notes folder and settings are preserved. If you set stikfix up with `npx`, it shows the command to run instead.
 
 The **system-tray icon** is also your at-a-glance host status: green when the host is running, and its menu lets you open the notes folder, stop the host, or apply a pending update.
 
@@ -259,7 +259,7 @@ Useful scripts:
 npx --yes stikfix@latest uninstall
 ```
 
-Stop the host first. This removes the native-messaging manifest, the launcher, autostart, the local config, the review-notes skill and the `stikfix-extension` folder. Then remove stikfix on the extensions page of your browser. Your notes stay. A launcher on a Desktop that OneDrive manages, or an empty folder, may be left over.
+Stop the host first. This removes the native-messaging manifest, the launcher, autostart, the local config, the review-notes skill, the installed host and the `stikfix-extension` folder. Then remove stikfix on the extensions page of your browser. Your notes stay. A launcher on a Desktop that OneDrive manages, or an empty folder, may be left over.
 
 ### Architecture (one-liner)
 
