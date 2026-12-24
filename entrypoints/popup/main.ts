@@ -636,6 +636,9 @@ reviewBtn.addEventListener('click', async () => {
   // ── ENTER branch ───────────────────────────────────────────────────────────
   // STEP 1: permission request — MUST be the FIRST awaited call (user gesture).
   // DO NOT insert any chrome.storage or chrome.tabs call before this line.
+  // Chrome closes this popup while it asks, so the background carries on after "Allow".
+  // Not awaited, or the click would no longer count for the request.
+  void chrome.runtime.sendMessage({ type: SFX_MSG.ENTER_ON_ALLOW }).catch(() => undefined);
   let granted: boolean;
   try {
     granted = await chrome.permissions.request({

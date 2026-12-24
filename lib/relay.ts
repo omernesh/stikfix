@@ -25,11 +25,15 @@ export interface RelayRequest {
   targetDir?: string;
 }
 
+/** Nobody answers. Only one place starts a stopped host from the browser: the popup's project list. */
+export const HOST_DOWN =
+  'The stikfix host is not running. Click the stikfix icon in the browser, then your project, and try again.';
+
 /**
  * Send a request to `host`, with at most one recovery of each kind:
  *
  *  1. The fetch REJECTS (host restarted on another port, or is down): rediscover
- *     the project's host and retry there. No live host → the original error.
+ *     the project's host and retry there. No live host → HOST_DOWN.
  *
  *  2. HTTP 401: either the token is stale, or the cached port now belongs to a
  *     DIFFERENT project's host. Rediscover who should serve this request, fetch
@@ -58,14 +62,14 @@ export async function relayFetchWithRepair(
   let resp: Response;
   try {
     resp = await send(host.port, host.token ?? '');
-  } catch (netErr: unknown) {
+  } catch {
     live = await relocate();
-    if (!live) throw new Error(`Host unreachable: ${String(netErr)}`);
+    if (!live) throw new Error(HOST_DOWN);
     const tokens = await deps.loadTokens();
     try {
       resp = await send(live.port, tokens[live.name] ?? '');
-    } catch (retryErr: unknown) {
-      throw new Error(`Host unreachable: ${String(retryErr)}`);
+    } catch {
+      throw new Error(HOST_DOWN);
     }
   }
   if (resp.status !== 401) return resp;
@@ -83,8 +87,8 @@ export async function relayFetchWithRepair(
   }
   try {
     return await send(live.port, fresh.token);
-  } catch (retryErr: unknown) {
-    throw new Error(`Host unreachable: ${String(retryErr)}`);
+  } catch {
+    throw new Error(HOST_DOWN);
   }
 
   async function relocate(): Promise<HostEntry | null> {
