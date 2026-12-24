@@ -50,11 +50,14 @@ nav a{padding:10px 0;font-weight:600;text-decoration:none}nav a:hover{text-decor
 .cmd{display:flex;align-items:stretch;margin-top:14px;background:var(--dark);color:#fff;border-radius:8px;overflow:hidden}
 .cmd pre{flex:1;margin:0;padding:16px;overflow-x:auto;font-size:15px}
 .cmd button{border:0;padding:0 18px;min-width:76px;min-height:44px;background:var(--note);color:var(--dark);font:700 15px system-ui,sans-serif;cursor:pointer}
+ol.do{list-style:none;counter-reset:s;margin:32px 0 0;padding:0}.do>li{counter-increment:s;position:relative;padding:0 0 36px 60px}.do>li::before{content:counter(s);position:absolute;left:0;top:-6px;width:40px;height:40px;border-radius:6px;background:var(--note);color:var(--dark);font:700 21px/40px system-ui,sans-serif;text-align:center}
+.ask pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.5;max-height:300px;overflow-y:auto}
+.or{margin-top:28px}.try{margin-top:32px}
 .hint{color:var(--soft);font-size:16px}
 .facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px clamp(28px,5vw,72px);margin-top:30px}
 footer{background:var(--dark);color:#f6f1dc}footer a{color:var(--note);display:inline-block;padding:8px 24px 8px 0}
 [hidden]{display:none!important}
-@media(max-width:820px){.hero,.steps,.ways,.facts{grid-template-columns:minmax(0,1fr)}.shop u{width:46%}.shop strong{max-width:60%}}
+@media(max-width:820px){.ask{flex-direction:column}.do>li{padding-left:0}.do>li>h3{padding-left:52px;min-height:40px}.do>li::before{top:0}.hero,.steps,.ways,.facts{grid-template-columns:minmax(0,1fr)}.shop u{width:46%}.shop strong{max-width:60%}}
 </style>
 </head>
 <body>
@@ -85,29 +88,41 @@ status: unread</pre>
   </ol>
 </div></section>
 <section class="band alt" id="install"><div class="in">
-  <h2>Install the extension and the host</h2>
-  <p>The host is a small program that saves your notes as files. The extension connects to it by itself.</p>
+  <h2>Install stikfix in three steps</h2>
+  <ol class="do">
+    <li><h3>Paste this prompt into your coding agent</h3>
+      <p>It works in Claude Code, Codex, Cursor and any other agent that can run commands on your computer. Your agent installs the host, a small program that saves your notes as files, and learns to read them. Needs <a href="https://nodejs.org/">Node.js</a> 20 or newer.</p>
+      <div class="cmd ask"><pre id="prompt" tabindex="0" aria-label="Prompt for your coding agent">Install stikfix on this computer. It lets me pin notes on web pages, which you then read as markdown files and fix. Source: https://github.com/omernesh/stikfix
+
+1. Stop and tell me if you don't run on my own computer. If the folder C:\Program Files\Stikfix exists, stikfix is already installed with its Windows installer: skip steps 2 and 3, and in step 5 use its "extension" folder. Otherwise you need Node.js 20 or newer: if it is missing, stop and tell me.
+2. In my home folder, run: npx --yes stikfix@latest init
+3. Start the host the way the output says, in the background, so that it keeps running without you. Then check that http://127.0.0.1:39240/status answers. If that port is taken, the host uses the next free one, up to 39260.
+4. The installation has put a skill for Claude Code in .claude/skills/review-notes/SKILL.md in my home folder. If you are another agent, read that file and add its instructions where you load your own skills or global instructions from, for all projects, so that you follow them when I say "read my notes". Add a name and a description if your format needs them. Don't change or remove anything I already have there.
+5. I have to add the extension to the browser myself. Give me these steps, with the full path of the folder: open chrome://extensions or edge://extensions, turn on Developer mode and leave it on, click "Load unpacked" and pick the stikfix-extension folder in my home folder.
+6. Tell me what you installed and changed, and what didn't work. Then tell me how to try it: open my app, click stikfix, "Enter Review Mode", write a note, and say "read my notes" to you in that project.</pre><button type="button" data-copy="prompt" hidden>Copy</button></div>
+      <p class="hint">No agent at hand? <a href="#manual">Do this step yourself</a>.</p></li>
+    <li><h3>Add the extension to your browser</h3>
+      <p>Browsers don't let your agent do this. Open <code>chrome://extensions</code> or <code>edge://extensions</code>, turn on <strong>Developer mode</strong> and leave it on. Click <strong>Load unpacked</strong> and pick the <code>stikfix-extension</code> folder in your home folder.</p></li>
+    <li><h3>Check that it works</h3>
+      <p>Open your app, click stikfix in the browser's toolbar, then <strong>Enter Review Mode</strong>. Write a note and send it. The first note on a new site asks which project folder it belongs to. Open your agent in that folder and say "read my notes".</p></li>
+  </ol>
+  <h2 class="or" id="manual">Do step 1 yourself</h2>
+  <p>With Node.js, use the command. Without it, use the Windows installer.</p>
   <div class="ways">
     <div>
       <h3>With one command</h3>
-      <p>For Windows, macOS and Linux with <a href="https://nodejs.org/">Node.js</a> 20 or newer. Run it once, in your home folder. It covers all your projects: your first note on a new site asks which folder it belongs to.</p>
+      <p>For Windows, macOS and Linux with Node.js 20 or newer. Run it once, in your home folder. It covers all your projects.</p>
       <div class="cmd"><pre id="cmd">npx --yes stikfix@latest init</pre><button type="button" data-copy="cmd" hidden>Copy</button></div>
-      <ol>
-        <li>Start the host. On Windows, use the <strong>Stikfix Host</strong> icon on your desktop. On Linux, it is in the applications menu. On a Mac, open the file that the command shows.</li>
-        <li>Open <code>chrome://extensions</code> or <code>edge://extensions</code>, turn on <strong>Developer mode</strong> and leave it on.</li>
-        <li>Click <strong>Load unpacked</strong> and pick the <code>stikfix-extension</code> folder in your home folder.</li>
-      </ol>
+      <p>Then start the host. On Windows, use the <strong>Stikfix Host</strong> icon on your desktop. On Linux, it is in the applications menu. On a Mac, open the file that the command shows. Go on with step 2.</p>
     </div>
     <div>
       <h3>With the Windows installer</h3>
-      <p>No Node.js needed. <a href="https://github.com/omernesh/stikfix/releases/latest">Download the latest installer</a> and run it. It asks for administrator rights.</p>
-      <ol>
-        <li>Pick <strong>Complete</strong>, then restart your browser.</li>
-        <li>On most home PCs the browser won't add the extension by itself. Turn on <strong>Developer mode</strong>, click <strong>Load unpacked</strong> and pick <code>C:\Program Files\Stikfix\extension</code>.</li>
-      </ol>
+      <p>No Node.js needed. <a href="https://github.com/omernesh/stikfix/releases/latest">Download the latest installer</a> and run it. It asks for administrator rights. Pick <strong>Complete</strong>, then restart your browser.</p>
+      <p>On most home PCs the browser won't add the extension by itself. Then do step 2, but pick <code>C:\Program Files\Stikfix\extension</code>.</p>
       <p class="hint">The installer isn't signed, so Smart App Control in Windows may block it. Use the command instead.</p>
     </div>
   </div>
+  <p class="try"><strong>Not using Claude Code?</strong> Both ways teach only Claude Code to read your notes. For Codex, Cursor and others, also paste the prompt from step 1. It adds what is missing.</p>
 </div></section>
 <section class="band" id="update"><div class="in">
   <h2>Update</h2>
