@@ -544,6 +544,37 @@ describe('Phase 6: PUT /annotation/<serial> route (HOST-15)', () => {
     assert.equal(res.status, 404);
   });
 
+  it('refuses an edit that began with another text, and says what the note says now (#39)', async () => {
+    const path = join(fixture.cfg.notesDir, '0002-20260603-100000.md');
+    writeMdFixture(fixture.cfg.notesDir, '0002-20260603-100000.md',
+      { id: 2, mode: 'free', url: 'http://localhost:5173/page', status: 'flagged', screenshots: [] }, 'by the agent\r\nline 2');
+    const put = async (body: object) => {
+      const res = await fetch(`${fixture.baseUrl}/annotation/0002`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'X-Stikfix-Token': TEST_TOKEN },
+        body: JSON.stringify(body),
+      });
+      return { status: res.status, body: await res.json() };
+    };
+    const before = readFileSync(path, 'utf8');
+    assert.deepEqual(await put({ comment: 'mine', base: 'old' }),
+      { status: 200, body: { ok: false, changedTo: 'by the agent\nline 2' } });
+    assert.equal(readFileSync(path, 'utf8'), before);
+    assert.equal((await put({ comment: 'mine', base: 7 })).status, 400);
+
+    // Two tabs that began with the same text: only the first is saved.
+    const [one, two] = await Promise.all(['one', 'two'].map((comment) => put({ comment, base: 'by the agent\nline 2' })));
+    assert.deepEqual([one.body, two.body], [{ ok: true }, { ok: false, changedTo: 'one' }]);
+    // Saving once more on top of the text that was shown replaces it.
+    assert.deepEqual((await put({ comment: 'two', base: 'one' })).body, { ok: true });
+    // A repeated save of the same text is no conflict.
+    assert.deepEqual((await put({ comment: 'two', base: 'one' })).body, { ok: true });
+    assert.match(readFileSync(path, 'utf8'), /\ntwo\n/);
+    // Extensions up to 1.8.0 send no base.
+    assert.deepEqual((await put({ comment: 'three' })).body, { ok: true });
+    rmSync(path);
+  });
+
   it('PUT /annotation/<serial> with valid token + body returns 200 and updates file', async () => {
     const newComment = 'Updated comment text for the note';
     const res = await fetch(`${fixture.baseUrl}/annotation/0001`, {
