@@ -13,7 +13,7 @@ import { readFile } from 'node:fs/promises';
 import { join, basename, dirname, relative } from 'node:path';
 import { VERSION, ensureNotesDir } from './config.js';
 import { privateFilesWarning } from './private-files.js';
-import { findSent, rememberSent, sendKey } from './sent-notes.js';
+import { SentNotes, sendKey } from './sent-notes.js';
 import { checkToken, readBody, isInsideDir } from './security.js';
 import { withSerialLock, getNextSerial } from './serial.js';
 import { writeNote } from './write-note.js';
@@ -209,7 +209,8 @@ function isValidPayload(p: AnnotationPayload | null): p is AnnotationPayload {
 async function handleAnnotation(
   req: http.IncomingMessage,
   res: http.ServerResponse,
-  cfg: Config
+  cfg: Config,
+  sent: SentNotes
 ): Promise<void> {
   const payload = await readJson<AnnotationPayload | null>(req);
   if (!isValidPayload(payload)) throw httpError(400, 'invalid payload');
@@ -224,11 +225,11 @@ async function handleAnnotation(
   const key = sendKey(notesDir, payload);
   let serialNum = 0;
   const { file, serial } = await withSerialLock(async () => {
-    const earlier = findSent(key);
+    const earlier = sent.find(key);
     if (earlier) return earlier;
     serialNum = getNextSerial(notesDir);
     const note = await writeNote(notesDir, payload, serialNum);
-    rememberSent(key, note);
+    await sent.remember(key, note);
     return note;
   });
 
@@ -370,8 +371,7 @@ async function handleGetScreenshot(
 async function dispatch(
   req: http.IncomingMessage,
   res: http.ServerResponse,
-  cfg: Config,
-): Promise<void> {
+  cfg: Config, sent: SentNotes): Promise<void> {
   if (!isLocalHostHeader(req.headers.host)) throw httpError(403, 'forbidden');
   const method = req.method ?? 'GET';
   // WR-01: match on the path only, so /status?x=1 still routes
@@ -382,7 +382,7 @@ async function dispatch(
 
   const serial = path.startsWith('/annotation/') ? path.slice('/annotation/'.length) : null;
   const handler =
-    method === 'POST' && path === '/annotation' ? () => handleAnnotation(req, res, cfg)
+    method === 'POST' && path === '/annotation' ? () => handleAnnotation(req, res, cfg, sent)
     : method === 'GET' && path === '/annotations' ? () => handleListAnnotations(req, res, cfg)
     : method === 'GET' && path === '/git-status' ? () => handleGitStatus(req, res, cfg)
     : method === 'GET' && path === '/screenshot' ? () => handleGetScreenshot(req, res, cfg)
@@ -405,9 +405,10 @@ async function dispatch(
  * port binding (Pattern 1).
  */
 export function createHostServer(cfg: Config): http.Server {
+  const sent = new SentNotes(cfg.root);
   return http.createServer((req, res) => {
     // CORS first, so every response — errors included — carries it (Pitfall 6).
     setCorsHeaders(req, res);
-    dispatch(req, res, cfg).catch((e: unknown) => sendError(res, e));
+    dispatch(req, res, cfg, sent).catch((e: unknown) => sendError(res, e));
   });
 }

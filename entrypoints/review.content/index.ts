@@ -14,7 +14,7 @@ import './styles.css'; // MUST be top-level for cssInjectionMode:'ui' to pick it
 import { mountChip, teardownChip, getTabId, refreshChipRoute } from './chip.js';
 import { mountFab } from './fab.js';
 import { mountHint, removeHint } from './hint.js';
-import { openCard, closeCard, openElementCard } from './card.js';
+import { openCard, closeCard, moveDraftHere, openElementCard } from './card.js';
 import { isCardActive } from './card-state.js';
 import { loadDraft } from './draft-area.js';
 import { draftPlace } from '../../lib/drafts.js';
@@ -232,7 +232,9 @@ export default defineContentScript({
               refreshChipRoute(container);
             };
             const urlChangeListener = (msg: { type?: string }) => {
-              if (msg?.type === SFX_MSG.URL_CHANGED) pinRefresh?.();
+              if (msg?.type !== SFX_MSG.URL_CHANGED) return;
+              moveDraftHere();
+              pinRefresh?.();
             };
             chrome.runtime.onMessage.addListener(urlChangeListener);
             detachUrlListener = () =>

@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describeRestart, hostKind, otherRoots, restartHost, stopCommand } from '../../bin/host-restart.js';
+import { isSameFolder } from '../src/probe.js';
 
 describe('which process counts as our host', () => {
   const cases: Array<[NodeJS.Platform, string, string, string]> = [
@@ -35,6 +36,11 @@ describe('which process counts as our host', () => {
       assert.equal(hostKind(command, 'C:\\Users\\a b\\notes', 'win32'), kind);
     });
   }
+});
+
+test('Windows: the same folder in other upper and lower case is the same host', () => {
+  assert.equal(isSameFolder('C:\\Notes', 'c:\\notes', 'win32'), true);
+  assert.equal(isSameFolder('/home/a/Notes', '/home/a/notes', 'linux'), false);
 });
 
 test('the command for the user names the process if it is known, else the port', () => {

@@ -259,8 +259,8 @@ describe('stikfix-host server integration', () => {
   // The same note sent twice (lost reply) is written once
   // -------------------------------------------------------------------------
   describe('repeated sends', () => {
-    const post = async (extra: Record<string, unknown>) => {
-      const res = await fetch(`${fixture.baseUrl}/annotation`, {
+    const post = async (extra: Record<string, unknown>, url = fixture.baseUrl) => {
+      const res = await fetch(`${url}/annotation`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Stikfix-Token': TEST_TOKEN },
         body: JSON.stringify({
@@ -302,6 +302,34 @@ describe('stikfix-host server integration', () => {
       const shot = (dataUrl: string) => ({ requestId: 'r3', screenshots: [{ kind: '+1', mime: 'image/png', dataUrl }] });
       assert.equal((await post(shot('data:image/png;base64,AAAA'))).status, 400);
       assert.equal((await post(shot('data:image/png;base64,iVBORw0KGgo='))).status, 200);
+    });
+
+    it('an element note is not repeated because its own screenshot looks different now', async () => {
+      const element = (tail: string, more: object[] = []) => ({
+        requestId: 'r5', mode: 'element', element: { selector: '#a' },
+        screenshots: [{ kind: '+1', mime: 'image/png', dataUrl: `data:image/png;base64,iVBORw0KGgo${tail}` }, ...more],
+      });
+      const a = await post(element('='));
+      assert.equal(a.status, 200);
+      assert.equal((await post(element('AAAA='))).file, a.file);
+      const byHand = [{ kind: '+2', mime: 'image/png', dataUrl: 'data:image/png;base64,iVBORw0KGgo=' }];
+      assert.notEqual((await post(element('=', byHand))).file, a.file);
+    });
+
+    it('a restarted host still knows what was sent; a deleted note is written again', async () => {
+      const a = await post({ requestId: 'r6' });
+      const again = createHostServer(fixture.cfg);
+      await new Promise<void>((done) => again.listen(0, '127.0.0.1', done));
+      try {
+        const url = `http://127.0.0.1:${(again.address() as AddressInfo).port}`;
+        assert.equal((await post({ requestId: 'r6' }, url)).file, a.file);
+        rmSync(a.file!);
+        const b = await post({ requestId: 'r6' }, url);
+        assert.equal(b.status, 200);
+        assert.ok(existsSync(b.file!));
+      } finally {
+        again.close();
+      }
     });
 
     it('identical notes without an id (older extension) are both written', async () => {

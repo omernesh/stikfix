@@ -160,6 +160,12 @@ function hasContent(textarea: HTMLTextAreaElement, thumbnails: ThumbnailEntry[])
   return textarea.value.trim() !== '' || thumbnails.length > 0;
 }
 
+/** An app changed the address under the open note: a reload looks for its draft there. */
+export function moveDraftHere(): void {
+  const textarea = activeCard?.querySelector<HTMLTextAreaElement>('#sfx-card-textarea');
+  if (textarea) keepers.get(textarea)?.changed();
+}
+
 export const DRAFT_KEPT = 'Your unsent note is kept. Press + to continue it.';
 
 /** Make room for another card. Returns true when an unsent note was put aside. */

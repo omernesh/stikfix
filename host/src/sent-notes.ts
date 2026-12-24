@@ -1,12 +1,13 @@
 /**
  * Remembers recently written notes by request id, so sending the same note again
  * — the reply was lost, the user pressed Send again — returns the first result
- * instead of writing a second file.
- *
- * In memory only: a host restarted between the two attempts cannot tell.
+ * instead of writing a second file. Kept in a file, so a restarted host knows them too.
  */
 
 import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { replaceFile } from './safe-write.js';
 import type { AnnotationPayload } from './types.js';
 
 export interface SentNote {
@@ -14,26 +15,47 @@ export interface SentNote {
   serial: string;
 }
 
-const MAX_REMEMBERED = 200;
-const sent = new Map<string, SentNote>();
+export const SENT_FILE = '.stikfix-sent';
+const MAX_REMEMBERED = 100;
 
 /**
  * Identity of one send. It includes the content: text or a screenshot added or
  * replaced between two attempts must be written, never dropped as "already sent".
+ * An element note's first screenshot is taken anew at every attempt, so it does not count.
  */
 export function sendKey(notesDir: string, p: AnnotationPayload): string | null {
   if (typeof p.requestId !== 'string' || p.requestId === '') return null;
-  const shots = createHash('sha256').update(JSON.stringify(p.screenshots ?? [])).digest('hex');
-  return JSON.stringify([notesDir, p.requestId, p.comment, shots]);
+  const byHand = (p.screenshots ?? []).filter((shot) => !(p.mode === 'element' && shot.kind === '+1'));
+  return createHash('sha256').update(JSON.stringify([notesDir, p.requestId, p.comment, byHand])).digest('hex');
 }
 
-export function findSent(key: string | null): SentNote | undefined {
-  return key === null ? undefined : sent.get(key);
-}
+export class SentNotes {
+  #path: string;
+  #sent: Map<string, SentNote>;
 
-export function rememberSent(key: string | null, note: SentNote): void {
-  if (key === null) return;
-  sent.set(key, note);
-  // A Map iterates in insertion order, so the first key is the oldest.
-  if (sent.size > MAX_REMEMBERED) sent.delete(sent.keys().next().value as string);
+  constructor(root: string) {
+    this.#path = join(root, SENT_FILE);
+    this.#sent = new Map();
+    try {
+      for (const [key, note] of Object.entries(JSON.parse(readFileSync(this.#path, 'utf8')) as Record<string, SentNote>)) {
+        if (typeof note?.file === 'string' && typeof note.serial === 'string') this.#sent.set(key, note);
+      }
+    } catch {
+      // none yet, or damaged: then a note may be saved twice, but never lost
+    }
+  }
+
+  find(key: string | null): SentNote | undefined {
+    const note = key === null ? undefined : this.#sent.get(key);
+    return note && existsSync(note.file) ? note : undefined; // deleted meanwhile: write it again
+  }
+
+  async remember(key: string | null, note: SentNote): Promise<void> {
+    if (key === null) return;
+    this.#sent.set(key, note);
+    // A Map iterates in insertion order, so the first key is the oldest.
+    if (this.#sent.size > MAX_REMEMBERED) this.#sent.delete(this.#sent.keys().next().value as string);
+    // The note itself is saved; without this file only a restarted host has forgotten it.
+    await replaceFile(this.#path, JSON.stringify(Object.fromEntries(this.#sent))).catch(() => undefined);
+  }
 }

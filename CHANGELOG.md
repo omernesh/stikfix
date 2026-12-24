@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **When git sync fails, stikfix says in one sentence what is wrong and what to do.** What git itself says is behind "Details". Passwords in git addresses are no longer shown.
 - Leftover test notes appear only once in the notes list: in the box that offers to delete them.
 
+### Fixed
+- Sending a note again after its answer got lost no longer saves it twice, also when the host was restarted in between or the element's screenshot looks different now.
+- An unsent note comes back after a reload even when the app had changed the address and you typed nothing since.
+- Windows: a host is recognized when its folder is written in other upper and lower case.
+
 ## [1.9.0] - Unreleased
 
 ### Updating

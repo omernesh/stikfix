@@ -14,7 +14,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { readFileSync, readdirSync, readlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { PORT_RANGE_END, PORT_RANGE_START } from '../host/src/bind.js';
-import { probeExistingHost, probePort, type RunningHost } from '../host/src/probe.js';
+import { isSameFolder, probeExistingHost, probePort, type RunningHost } from '../host/src/probe.js';
 
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
@@ -25,8 +25,7 @@ export function hostKind(command: string, root: string, plat: NodeJS.Platform = 
   const parts = /^(.*?)"?\s+(serve\s+)?--root\s+(.+?)(?:\s+--port\s+\d+)?\s*$/s.exec(command);
   if (!parts) return 'unknown';
   const [, program, serve, folder] = parts;
-  const same = (path: string) => (plat === 'win32' ? resolve(path).toLowerCase() : resolve(path));
-  if (same(folder.replace(/^"(.*)"$/s, '$1')) !== same(root)) return 'unknown';
+  if (!isSameFolder(folder.replace(/^"(.*)"$/s, '$1'), root, plat)) return 'unknown';
   if (serve) return /[\\/]stikfix-host\.exe$/i.test(program) ? 'installer' : 'unknown';
   return /[\\/](stikfix-host\.cjs|dist[\\/]host[\\/]src[\\/]index\.js)$/.test(program) ? 'npx' : 'unknown';
 }
@@ -179,8 +178,7 @@ const ALL_PORTS = Array.from({ length: PORT_RANGE_END - PORT_RANGE_START + 1 }, 
 /** The folders of all other hosts that are running: each project can have its own. */
 export async function otherRoots(root: string, ports = ALL_PORTS): Promise<string[]> {
   const hosts = await Promise.all(ports.map((port) => probePort(port)));
-  const roots = new Set(hosts.flatMap((host) => (host ? [resolve(host.root)] : [])));
-  roots.delete(resolve(root));
+  const roots = new Set(hosts.flatMap((host) => (host && !isSameFolder(host.root, root) ? [resolve(host.root)] : [])));
   return [...roots].sort();
 }
 
