@@ -76,13 +76,40 @@ const FROM_HOST: Array<[prefix: string, addition: string]> = [
 ];
 
 const MAX_DETAILS = 2000;
+/** Commit hooks may print any amount. Only this much of the end is looked at. */
+const MAX_READ = 10_000;
 
-/** An address may carry a password: https://name:password@host/… */
-const withoutPasswords = (text: string) =>
-  text
-    .replace(/(\w+:\/\/)[^\s/]+@/g, '$1***@')
-    // …or a token: https://host/a.git?private_token=…
-    .replace(/([?&;][\w-]*(?:token|key|passwd|password|secret|signature|sig|auth)=)[^\s&;'"]+/gi, '$1***');
+/** What a name contains, or ends with as a word of its own ("path" is no "pat"). */
+const SECRET_NAME = String.raw`(?=[\w.-]*(?:token|secret|passw|passphrase|pwd|key|jwt|credential)|(?:[\w.-]*[_.-])?(?:pat|auth|sig|signature)(?![\w.-]))[\w.-]+`;
+const VALUE = String.raw`(?:"[^"\n]*"?\S*|'[^'\n]*'?\S*|\S+)`;
+
+/**
+ * Hides passwords and tokens. When in doubt it hides too much: these are only the details.
+ * Every pattern starts at the beginning of a word, so a long word costs no time.
+ */
+const MASKS: Array<[RegExp, string]> = [
+  // https://name:password@host, also with / or @ in the password; not https://host/@name
+  [/\b(\w+:\/\/)\S*[^\s/]@/g, '$1***@'],
+  [/\b(authorization["']?[ \t]*[:=]).*/gi, '$1 ***'],
+  [/\b(bearer\s+)\S+/gi, '$1***'],
+  // token=…, GITHUB_TOKEN=…, "api_key": "…", ?pat=…, --password …
+  [new RegExp(String.raw`(?<![\w.-])(${SECRET_NAME}["'\]]*[ \t]*[:=][ \t]*)${VALUE}`, 'gi'), '$1***'],
+  [new RegExp(String.raw`(?<!\S)(?=--)(${SECRET_NAME}[ \t]+)${VALUE}`, 'gi'), '$1***'],
+  // tokens that are known by how they begin
+  [/(?:gh[opsur]_|github_pat_|glpat-|npm_|xox[a-z]*-|AKIA|ASIA|(?<![A-Za-z0-9])sk-|(?<![\w-])eyJ)[\w.-]+/g, '***'],
+];
+
+/** The text without secrets; of a very long one only the end. */
+function readable(raw: string): string {
+  const text = raw.replace(/(?<!\S)\S{500,}/g, '…'); // nobody reads such a word, and it may be a key
+  const masked = MASKS.reduce((rest, [pattern, by]) => rest.replace(pattern, by), text.slice(-MAX_READ));
+  if (text.length <= MAX_READ) return masked;
+  // The cut may have taken away the word that shows a secret ("token=", "Bearer"). What follows
+  // it goes too: the rest of the line, or some words if there is only one long line.
+  // This comes after hiding: before, it could take away such a word itself.
+  const line = masked.indexOf('\n');
+  return line >= 0 ? masked.slice(line + 1) : masked.replace(/^\S*(\s+\S+){0,3}/, '');
+}
 
 /** GitHub refuses a push with a secret in it and lists the files. Another branch would not help. */
 function secretFound(words: string): string | undefined {
@@ -93,7 +120,7 @@ function secretFound(words: string): string | undefined {
 }
 
 export function explainSyncError(raw: string): SyncProblem {
-  const words = withoutPasswords(raw).trim();
+  const words = readable(raw).trim();
   const own = FROM_HOST.find(([prefix]) => words.startsWith(prefix));
   if (own) {
     const said = words.replace(/\.$/, '');
