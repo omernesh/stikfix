@@ -31,7 +31,7 @@ async function openChrome(url) {
   ctx = browser.contexts()[0]; await sleep(2000);
 }
 async function closeChrome() { // like clicking the X
-  await ui('front', { win: 'Google Chrome' }).catch(() => {}); await ui('keys', { keys: '%{F4}' }); await sleep(3000);
+  await ui('front', { win: 'Google Chrome', max: true }).catch(() => {}); await ui('keys', { keys: '%{F4}' }); await sleep(3000);
   try { await browser.close(); } catch {} 
   log('   chrome still running:', execSync('tasklist /FI "IMAGENAME eq chrome.exe"').toString().includes('chrome.exe'));
 }
@@ -39,7 +39,7 @@ const shadow = (p) => p.locator('sfx-review-ui');
 const toolbarText = async (p) => (await p.locator('#sfx-chip').innerText({ timeout: 3000 }).catch(() => '(no toolbar)')).replace(/\s+/g, ' ');
 const toasts = (p) => p.evaluate(() => { const r = document.querySelector('sfx-review-ui')?.shadowRoot; return r ? [...r.querySelectorAll('[id*=toast],[class*=toast]')].map((e) => e.textContent).filter(Boolean).join(' / ') : '(none)'; });
 async function openPopup() {
-  await ui('front', { win: 'Google Chrome' });
+  await ui('front', { win: 'Google Chrome', max: true });
   const pinned = await ui('has', { win: 'Google Chrome', match: '^stikfix', role: 'Button', wait: 1 });
   if (pinned) await ui('click', { win: 'Google Chrome', match: '^stikfix', role: 'Button' });
   else { await ui('click', { win: 'Google Chrome', name: 'Extensions', role: 'Button' }); await sleep(1200); await ui('click', { match: '^stikfix', role: 'Button' }); }
@@ -49,6 +49,14 @@ async function pickFolder(name) { // Windows' own dialog
   await ui('has', { name: 'OK', role: 'Button', wait: 25 }); await sleep(1500); await shot('folder-dialog');
   await ui('treesel', { name, role: 'TreeItem' }); await sleep(600); await shot('folder-chosen');
   await ui('click', { name: 'OK', role: 'Button' }); await sleep(4000);
+}
+async function review(p, tag) { // Enter Review Mode, and Allow if the browser asks
+  await ui('click', { name: 'Enter Review Mode', role: 'Button' }); await sleep(2000);
+  if (await ui('has', { win: 'Chrome', name: 'Allow', role: 'Button', wait: 1.5 })) {
+    log('   browser asks for permission'); await ui('click', { win: 'Chrome', name: 'Allow', role: 'Button' }); await sleep(3500); await shot(tag + '-after-allow');
+    if (!(await p.locator('#sfx-chip').count())) { log('   STUCK: no toolbar after Allow'); await openPopup(); await shot(tag + '-popup-after-allow'); if (await ui('has', { name: 'Enter Review Mode', role: 'Button', wait: 1.5 })) { await ui('click', { name: 'Enter Review Mode', role: 'Button' }); await sleep(3000); } }
+  }
+  await shot(tag + '-review'); log('   toolbar:', await toolbarText(p));
 }
 async function newNote(p, text) { await p.locator('#sfx-fab').click(); await sleep(500); await p.locator('#sfx-card-textarea').pressSequentially(text, { delay: 15 }); }
 
@@ -85,10 +93,9 @@ setTimeout(() => { log('OVERALL LIMIT'); process.exit(0); }, 9 * 60000);
   await step('Open the app and the popup', async () => {
     p1 = await ctx.newPage(); await p1.goto('http://localhost:3000/'); await p1.bringToFront(); await sleep(1000);
     await openPopup(); await shot('popup');
-    await ui('click', { name: 'Enter Review Mode', role: 'Button' }); await sleep(3000); await shot('review-mode');
-    if (!(await p1.locator('#sfx-chip').count())) log('   no toolbar yet; names:', (await ui('names', { win: 'Chrome' })).slice(0, 1500));
-    log('   toolbar:', await toolbarText(p1));
+    await review(p1, 'app');
   });
+  if (!(await p1?.locator('#sfx-chip').count())) { log('NO TOOLBAR, stop'); process.exit(0); }
   await step('First note', async () => {
     await newNote(p1, 'The headline should be bigger'); await shot('writing');
     await p1.locator('#sfx-card-send').click(); await pickFolder('myapp'); await shot('first-note-saved');
@@ -100,11 +107,11 @@ setTimeout(() => { log('OVERALL LIMIT'); process.exit(0); }, 9 * 60000);
     await p1.locator('#sfx-card-textarea').pressSequentially('Make this button green', { delay: 15 }); await shot('element-note');
     await p1.locator('#sfx-card-send').click(); await sleep(2500); await shot('element-saved'); log('   says:', await toasts(p1)); log('   files:', notesIn(DESK + '\\myapp'));
   });
+  if (!notesIn(DESK + '\\myapp').length) { log('NO NOTE SAVED, stop'); process.exit(0); }
   let p2;
   await step('A second project on another site', async () => {
     p2 = await ctx.newPage(); await p2.goto('http://localhost:4000/'); await p2.bringToFront(); await sleep(1000);
-    await openPopup(); await shot('popup-second'); await ui('click', { name: 'Enter Review Mode', role: 'Button' }); await sleep(3000);
-    log('   toolbar:', await toolbarText(p2)); await newNote(p2, 'Second project note'); await p2.locator('#sfx-card-send').click(); await pickFolder('shop'); await shot('second-saved');
+    await openPopup(); await shot('popup-second'); await review(p2, 'second'); await newNote(p2, 'Second project note'); await p2.locator('#sfx-card-send').click(); await pickFolder('shop'); await shot('second-saved');
     log('   says:', await toasts(p2)); log('   shop:', notesIn(DESK + '\\shop'), ' myapp:', notesIn(DESK + '\\myapp'));
   });
   await step('Reload while writing', async () => {
@@ -126,18 +133,16 @@ setTimeout(() => { log('OVERALL LIMIT'); process.exit(0); }, 9 * 60000);
   await step('Restart the browser', async () => {
     await closeChrome(); await openChrome('http://localhost:3000/'); await sleep(3000); await shot('browser-restarted');
     p1 = ctx.pages().find((x) => x.url().includes(':3000')); log('   toolbar:', await toolbarText(p1)); log('   tabs:', ctx.pages().map((x) => x.url()).join(' , '));
-    await openPopup(); await shot('popup-after-restart'); await ui('click', { name: 'Enter Review Mode', role: 'Button', wait: 3 }); await sleep(4000); await shot('review-after-restart');
-    log('   toolbar:', await toolbarText(p1)); log('   pins:', await p1.locator('.sfx-pin').count());
+    await openPopup(); await shot('popup-after-restart'); await review(p1, 'restarted'); log('   pins:', await p1.locator('.sfx-pin').count());
   });
   await step('A public site', async () => {
-    const p = await ctx.newPage(); await p.goto('https://example.com/'); await p.bringToFront(); await openPopup(); await shot('popup-public'); await ui('click', { name: 'Enter Review Mode', role: 'Button' }); await sleep(2500); await shot('permission');
-    await ui('click', { name: 'Allow', role: 'Button', wait: 4 }); await sleep(3000); await shot('after-allow'); log('   toolbar:', await toolbarText(p)); if (!(await p.locator('#sfx-chip').count())) { await openPopup(); await shot('popup-again'); }
+    const p = await ctx.newPage(); await p.goto('https://example.com/'); await p.bringToFront(); await openPopup(); await shot('popup-public'); await review(p, 'public');
   });
   await step('Uninstall', async () => {
     spawn(PF + '\\Stikfix\\unins000.exe', [], { detached: true, stdio: 'ignore' }); await sleep(3000); await shot('uninstall-ask'); await ui('click', { name: 'Yes', role: 'Button' }); await sleep(7000); await shot('uninstall-done');
     await ui('click', { name: 'OK', role: 'Button', wait: 5 }).catch(() => {}); await sleep(1000);
     log('   left in Program Files:', fs.existsSync(PF + '\\Stikfix') ? fs.readdirSync(PF + '\\Stikfix') : 'nothing'); log('   notes:', notesIn(DESK + '\\myapp'), notesIn(DESK + '\\shop'));
-    await ui('front', { win: 'Google Chrome' }); await openPopup(); await shot('popup-after-uninstall'); await ui('keys', { keys: '{ESC}' });
+    await ui('front', { win: 'Google Chrome', max: true }); await openPopup(); await shot('popup-after-uninstall'); await ui('keys', { keys: '{ESC}' });
     await closeChrome(); await openChrome(); await ctx.pages()[0].goto('chrome://extensions'); await sleep(3000); await shot('extensions-after-uninstall');
   });
   try { await browser.close(); } catch {} ps.stdin.end(); process.exit(0);
