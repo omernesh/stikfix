@@ -60,7 +60,7 @@
   position: fixed;
   top: 16px;
   right: 16px;
-  /* Above the FAB (4) so the chip's exit/send controls always win pointer
+  /* Above the FAB (4) so the chip's controls always win pointer
      events when the draggable FAB is parked over the chip (UAT overlap fix). */
   z-index: 5;
   background: var(--sfx-pill-bg);
@@ -79,7 +79,7 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  max-width: 400px;
+  max-width: min(480px, calc(100vw - 32px));
   white-space: nowrap;
 }
 
@@ -125,6 +125,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   flex: 1;
+}
+
+/* Short texts such as "No folder yet" are never cut; a folder path may be. */
+.sfx-chip-label:not(.sfx-label-routed) {
+  flex: 0 0 auto;
 }
 
 /* Inline confirmation / error message.
@@ -182,12 +187,16 @@
   transform: scale(0.95);
 }
 
-.sfx-chip-btn.sfx-btn-send {
+.sfx-chip-btn.sfx-btn-folder {
   background: var(--sfx-pill-accent);
   color: #ffffff;
 }
 
-.sfx-chip-btn.sfx-btn-send:hover {
+.sfx-chip-btn[hidden] {
+  display: none;
+}
+
+.sfx-chip-btn.sfx-btn-folder:hover {
   background: var(--sfx-pill-accent-hover);
 }
 
