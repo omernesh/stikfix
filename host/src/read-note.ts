@@ -11,10 +11,11 @@
  */
 
 import { readFileSync, readdirSync } from 'node:fs';
-import { readFile, writeFile, rm, readdir } from 'node:fs/promises';
+import { readFile, rm, readdir } from 'node:fs/promises';
 import { join, basename } from 'node:path';
 import { parse as yamlParse, stringify as yamlStringify } from 'yaml';
 import { isInsideDir } from './security.js';
+import { replaceFile } from './safe-write.js';
 import { matchesUrlPath } from '../../lib/pin-position.js';
 
 // ---------------------------------------------------------------------------
@@ -193,7 +194,7 @@ export function listAnnotations(
 }
 
 // ---------------------------------------------------------------------------
-// editNote — overwrite note body in place; set status:unread; preserve frontmatter+screenshots
+// editNote — replace the note body; set status:unread; preserve frontmatter+screenshots
 // ---------------------------------------------------------------------------
 
 /**
@@ -229,7 +230,7 @@ export async function editNote(
   const { generated } = splitBody(note.body);
   const newBody = newComment + '\n' + (generated ? '\n' + generated : '');
 
-  await writeFile(mdPath, newFmBlock + newBody, 'utf8');
+  await replaceFile(mdPath, newFmBlock + newBody);
 }
 
 // ---------------------------------------------------------------------------

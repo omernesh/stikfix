@@ -5,9 +5,10 @@
  * D-11: PRD §9.2 note format — frontmatter + comment + element context + screenshots
  */
 
-import { writeFile } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { join, basename } from 'node:path';
 import { stringify as yamlStringify } from 'yaml';
+import { createFile } from './safe-write.js';
 import type { AnnotationPayload } from './types.js';
 
 const PNG_PREFIX = 'data:image/png;base64,';
@@ -181,15 +182,22 @@ export async function writeNote(
   // Collect relative screenshot filenames for frontmatter
   const screenshotRelPaths = pngBuffers.map((_, i) => `${base}+${i + 1}.png`);
 
-  // Build and write the .md file
-  const frontmatter = buildFrontmatter(payload, serial, screenshotRelPaths);
-  const body = buildNoteBody(base, payload);
-  await writeFile(mdPath, frontmatter + body, 'utf8');
-
-  // Write each decoded PNG buffer next to the .md
-  for (let i = 0; i < pngBuffers.length; i++) {
-    const pngPath = join(notesDir, `${base}+${i + 1}.png`);
-    await writeFile(pngPath, pngBuffers[i]);
+  // The .md comes last: once it exists, the note is complete. When anything fails, the whole
+  // note goes, so that sending it again does not make a second, broken one.
+  const files: [path: string, data: string | Buffer][] = pngBuffers.map((png, i) => [
+    join(notesDir, screenshotRelPaths[i]),
+    png,
+  ]);
+  files.push([mdPath, buildFrontmatter(payload, serial, screenshotRelPaths) + buildNoteBody(base, payload)]);
+  const written: string[] = [];
+  try {
+    for (const [path, data] of files) {
+      await createFile(path, data);
+      written.push(path);
+    }
+  } catch (err) {
+    for (const path of written) await rm(path, { force: true }).catch(() => undefined);
+    throw err;
   }
 
   return { file: mdPath, serial: padded };
