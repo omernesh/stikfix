@@ -322,6 +322,26 @@
   box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.32);
 }
 
+.sfx-old-draft-label {
+  margin: 8px 0 4px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #fbbf24;
+}
+
+.sfx-old-draft {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 60px;
+  resize: vertical;
+  font: 13px/1.5 system-ui, -apple-system, sans-serif;
+  color: #b6bac3;
+  border: 1px dashed rgba(255, 255, 255, 0.25);
+  border-radius: 9px;
+  padding: 6px 8px;
+  background: transparent;
+}
+
 .sfx-card-footer {
   padding: 8px;
   display: flex;

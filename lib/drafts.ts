@@ -13,6 +13,8 @@ export interface Draft {
   shots: { kind: string; dataUrl: string }[];
   /** Set for an element note. */
   element?: ElementContext;
+  /** For an edit: the note's text when the edit began. */
+  base?: string;
   /** Lets the host recognize a note that was sent although the reply never arrived. */
   requestId?: string;
   savedAt: number;
@@ -29,12 +31,41 @@ const PREFIX = 'sfxDraft:';
 const SAVE_DELAY_MS = 300;
 /** The browser gives an extension 10 MB in all, which the settings share. */
 const MAX_SHOTS_CHARS = 2_000_000;
+/** The same for the screenshots of all drafts together. */
+const MAX_ALL_SHOTS_CHARS = 4_000_000;
 export const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
-/** Notes belong to the address without its query, as the pins do. */
+/** A new note belongs to the full address: ?id=1 and ?id=2 can be different things. */
 export function draftKey(pageUrl: string, serial?: string): string {
-  const { origin, pathname } = new URL(pageUrl);
-  return PREFIX + origin + pathname + (serial === undefined ? '' : `#${serial}`);
+  const { origin, pathname, search } = new URL(pageUrl);
+  return PREFIX + origin + pathname + (serial === undefined ? search : `#${serial}`);
+}
+
+/**
+ * What to do with a kept edit when its note is opened. Serials are used again after a delete,
+ * and an agent may have changed the note, so the draft counts only for the text it began with.
+ */
+export function editToRestore(draft: Draft | null, current: string): 'none' | 'restore' | 'outdated' {
+  if (!draft || draft.text === current) return 'none';
+  return draft.base === current ? 'restore' : 'outdated';
+}
+
+const shotsSize = (draft: Pick<Draft, 'shots'>): number =>
+  draft.shots.reduce((sum, shot) => sum + shot.dataUrl.length, 0);
+
+/** Take the screenshots of the oldest other drafts away until `needed` more fit. */
+async function makeRoom(area: DraftArea, needed: number, except: string): Promise<void> {
+  const others = Object.entries(await area.get(null))
+    .filter(([key, value]) => key.startsWith(PREFIX) && key !== except && Array.isArray((value as Draft).shots))
+    .map(([key, value]) => [key, value as Draft] as const)
+    .sort(([, a], [, b]) => a.savedAt - b.savedAt);
+  let total = needed + others.reduce((sum, [, draft]) => sum + shotsSize(draft), 0);
+  for (const [key, draft] of others) {
+    if (total <= MAX_ALL_SHOTS_CHARS) return;
+    if (draft.shots.length === 0) continue;
+    total -= shotsSize(draft);
+    await area.set({ [key]: { ...draft, shots: [] } });
+  }
 }
 
 export async function loadDraft(area: DraftArea, key: string): Promise<Draft | null> {
@@ -86,8 +117,8 @@ export function createDraftKeeper(
       await area.remove(current);
       current = wanted;
     }
-    const size = draft.shots.reduce((sum, shot) => sum + shot.dataUrl.length, 0);
-    const full: Draft = { ...draft, shots: size > MAX_SHOTS_CHARS ? [] : draft.shots, savedAt: Date.now() };
+    const full: Draft = { ...draft, shots: shotsSize(draft) > MAX_SHOTS_CHARS ? [] : draft.shots, savedAt: Date.now() };
+    if (full.shots.length > 0) await makeRoom(area, shotsSize(full), current);
     try {
       await area.set({ [current]: full });
     } catch {

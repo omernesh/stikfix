@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createDraftKeeper, draftKey, loadDraft, MAX_AGE_MS, pruneDrafts, type DraftArea } from '../drafts.js';
+import { createDraftKeeper, draftKey, editToRestore, loadDraft, MAX_AGE_MS, pruneDrafts, type DraftArea } from '../drafts.js';
 
 function memory(maxChars = Infinity) {
   const data: Record<string, unknown> = {};
@@ -30,8 +30,10 @@ function keeperFor(area: DraftArea) {
   return { state, keeper, type };
 }
 
-test('the key ignores the query, and an edit has its own', () => {
-  assert.equal(A, draftKey('http://shop.test/a#top'));
+test('a new note has a key per address, an edit one per note', () => {
+  assert.equal(A, draftKey('http://shop.test/a?x=1#top'));
+  assert.notEqual(A, draftKey('http://shop.test/a?x=2'));
+  assert.equal(draftKey('http://shop.test/a?x=1', '0007'), draftKey('http://shop.test/a', '0007'));
   assert.notEqual(A, B);
   assert.notEqual(A, draftKey('http://shop.test/a', '0007'));
 });
@@ -127,4 +129,29 @@ test('prune removes only old drafts', async () => {
   data[B] = { text: 'new', shots: [], savedAt: MAX_AGE_MS };
   await pruneDrafts(area, MAX_AGE_MS + 1);
   assert.deepEqual(Object.keys(data).sort(), [B, 'sfxTokens'].sort());
+});
+
+test('an edit comes back only for the text it was made from', () => {
+  const draft = { text: 'my change', base: 'original', shots: [], savedAt: 1 };
+  assert.equal(editToRestore(draft, 'original'), 'restore');
+  assert.equal(editToRestore(draft, 'another note with the same number'), 'outdated');
+  assert.equal(editToRestore({ ...draft, base: undefined }, 'original'), 'outdated');
+  assert.equal(editToRestore(draft, 'my change'), 'none');
+  assert.equal(editToRestore(null, 'original'), 'none');
+});
+
+test('screenshots of all drafts together are limited, the oldest go first', async () => {
+  const { area, data } = memory();
+  const shots = [{ kind: '+1', dataUrl: 'x'.repeat(1_900_000) }];
+  data[A] = { text: 'oldest', shots, savedAt: 1 };
+  data[B] = { text: 'older', shots, savedAt: 2 };
+  const key = draftKey('http://shop.test/c');
+  const keeper = createDraftKeeper(area, () => key, () => ({ text: 'new', shots }));
+  keeper.changed();
+  keeper.flush();
+  await keeper.settled();
+  assert.deepEqual((await loadDraft(area, A))?.shots, []);
+  assert.equal((await loadDraft(area, A))?.text, 'oldest');
+  assert.equal((await loadDraft(area, B))?.shots.length, 1);
+  assert.equal((await loadDraft(area, key))?.shots.length, 1);
 });
