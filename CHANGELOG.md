@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
-- **When git sync fails, stikfix says in one sentence what is wrong and what to do.** What git itself says is behind "Details". Passwords in git addresses are no longer shown.
+- **When git sync fails, stikfix says in one sentence what is wrong and what to do.** What git itself says is behind "Details". When GitHub finds a secret in a note, it names the file. Passwords and tokens in addresses are hidden.
 
 ## [1.9.0] - Unreleased
 
