@@ -206,12 +206,17 @@ export function listAnnotations(
  * Throws {statusCode:403} when resolved path fails isInsideDir guard (T-06-02).
  *
  * D-04: editing an already-read note re-marks it unread (you changed it).
+ *
+ * `base` is the comment the edit began with. When the note no longer says that, because an
+ * agent, another computer or a second tab changed it, nothing is written and the comment it
+ * has now is returned. Extensions up to 1.8.0 send no base; their edits always win.
  */
 export async function editNote(
   notesDir: string,
   serial: string,
   newComment: string,
-): Promise<void> {
+  base?: string,
+): Promise<{ changedTo?: string }> {
   const mdPath = resolveSerialFile(notesDir, serial);
   if (!mdPath) {
     throw Object.assign(new Error('not found'), { statusCode: 404 });
@@ -225,12 +230,15 @@ export async function editNote(
     throw Object.assign(new Error('malformed note: no valid frontmatter'), { statusCode: 400 });
   }
 
+  const { comment, generated } = splitBody(note.body);
+  if (base !== undefined && comment !== base.trim() && comment !== newComment.trim()) return { changedTo: comment };
+
   note.fm['status'] = 'unread';
   const newFmBlock = '---\n' + yamlStringify(note.fm) + '---\n';
-  const { generated } = splitBody(note.body);
   const newBody = newComment + '\n' + (generated ? '\n' + generated : '');
 
   await replaceFile(mdPath, newFmBlock + newBody);
+  return {};
 }
 
 // ---------------------------------------------------------------------------
