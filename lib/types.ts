@@ -167,8 +167,7 @@ export interface MsgGetScreenshot {
 }
 
 // Feature 3 — list recent projects for the popup quick-connect UI.
-// Response: { ok:true, recent: RecentProject[], liveNames: string[] } where
-// liveNames = host names currently present in sfxRegistry (connected vs stopped).
+// Response: { ok:true, recent: RecentProject[] }. Which of them run: the REFRESH_HOSTS reply.
 export interface MsgListRecent {
   type: typeof SFX_LIST_RECENT;
 }
@@ -269,4 +268,4 @@ export function isLaunchable(p: RecentProject): p is RecentProject & { root: str
 }
 
 /** Response shape for SFX_LIST_RECENT (single source of truth — SW + popup + chip). */
-export type MsgListRecentResponse = SfxResponse<{ recent: RecentProject[]; liveNames: string[] }>;
+export type MsgListRecentResponse = SfxResponse<{ recent: RecentProject[] }>;
