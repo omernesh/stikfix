@@ -265,6 +265,22 @@ async function handleEnterReview(
   return { ok: true, route };
 }
 
+/** The tab for which the popup asked for the page permission, until the user answers. */
+const ASKED_TAB = 'sfx:askedTab';
+const ASKED_MS = 5 * 60_000;
+
+async function rememberAskedTab(): Promise<void> {
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (tab?.id !== undefined) await chrome.storage.session.set({ [ASKED_TAB]: { id: tab.id, at: Date.now() } });
+}
+
+/** The user allowed it. The popup is usually gone by now; if it is not, entering twice is harmless. */
+async function enterAfterAllow(): Promise<void> {
+  const asked = (await chrome.storage.session.get(ASKED_TAB))[ASKED_TAB] as { id: number; at: number } | undefined;
+  await chrome.storage.session.remove(ASKED_TAB);
+  if (asked && Date.now() - asked.at < ASKED_MS) await handleEnterReview(asked.id);
+}
+
 async function handleExitReview(tabId: number): Promise<ExitReviewResponse> {
   // Re-read storage at handler top (Pitfall 1)
   const prefs = await sfxPrefs.getValue();
@@ -1263,6 +1279,12 @@ chrome.runtime.onMessage.addListener(
           );
         return true;
 
+      case SFX_MSG.ENTER_ON_ALLOW:
+        rememberAskedTab()
+          .then(() => sendResponse({ ok: true }))
+          .catch((err: unknown) => sendResponse({ ok: false, error: String(err) }));
+        return true;
+
       case SFX_MSG.EXIT_REVIEW:
         handleExitReview(msg.tabId)
           .then(sendResponse)
@@ -1467,6 +1489,9 @@ chrome.runtime.onMessage.addListener(
  * so the registry is fresh. This handles the EXT-10 "re-bind by name+origin
  * after port change" requirement without waiting for a user message.
  */
+chrome.permissions.onAdded.addListener(({ origins }) => {
+  if (origins?.includes('<all_urls>')) enterAfterAllow().catch(console.error);
+});
 // Feature 2: autoConnectDiscovered runs refreshHosts() (discovery + reconcile,
 // EXT-10) and THEN silently fetches tokens for any discovered-but-unpaired host
 // so projects are fully connected on Chrome start with no popup interaction.
