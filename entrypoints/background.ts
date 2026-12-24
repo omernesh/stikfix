@@ -41,6 +41,7 @@ import {
   sfxPrefs,
   sfxRecent,
   sfxKnowsNotes,
+  sfxWelcomed,
   loadStorageState,
   loadGitSync,
 } from '../lib/storage.js';
@@ -1449,8 +1450,16 @@ chrome.runtime.onStartup.addListener(() => {
   pruneDrafts(chrome.storage.local as DraftArea, Date.now()).catch(console.error);
 });
 
+/** Browsers can report the same installation again, so the page is opened once per profile. */
+async function welcome(): Promise<void> {
+  if (await sfxWelcomed.getValue()) return;
+  await sfxWelcomed.setValue(true);
+  await chrome.tabs.create({ url: chrome.runtime.getURL('welcome.html') });
+}
+
 chrome.runtime.onInstalled.addListener(({ reason }) => {
   autoConnectDiscovered().catch(console.error);
+  if (reason === 'install') welcome().catch(console.error);
   if (reason === 'update') {
     // Whoever updates knows stikfix, so no first-time hint.
     sfxKnowsNotes.setValue(true).then(reviveReviewTabs).catch(console.error);
