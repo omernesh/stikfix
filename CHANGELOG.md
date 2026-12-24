@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **The project list on the page no longer shows stopped projects as running ([#27](https://github.com/omernesh/stikfix/issues/27)).** They are listed under "Recent", where picking one starts it.
+- **Running `npx stikfix init` from a script or an AI agent no longer switches autostart off ([#24](https://github.com/omernesh/stikfix/issues/24)).** It leaves autostart as it is. `--startup` and `--no-startup` still change it.
+- **stikfix set up with `npx` keeps working when npm's cache is cleared ([#23](https://github.com/omernesh/stikfix/issues/23)).** The launcher, autostart and pairing pointed into that cache. `init` now puts the host into a folder that stays. Run `npx --yes stikfix@latest init` once to switch.
 
 ## [1.8.0] - 2026-12-23
 

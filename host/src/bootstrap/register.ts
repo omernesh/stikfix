@@ -735,6 +735,21 @@ export function registerStartup(opts: StartupOptions = {}): void {
   execReg(['ADD', REG_RUN_KEY, '/v', REG_RUN_VALUE, '/t', 'REG_SZ', '/d', runData, '/f']);
 }
 
+/** Bring an existing Run entry up to date; returns whether there is one. Non-win32: false. */
+export function refreshStartup(opts: StartupOptions = {}): boolean {
+  if ((opts.plat ?? process.platform) !== 'win32') return false;
+  const execReg = opts.execReg ?? ((args: readonly string[]) => {
+    execFileSync('reg', args as string[], { stdio: 'ignore' });
+  });
+  try {
+    execReg(['QUERY', REG_RUN_KEY, '/v', REG_RUN_VALUE]);
+  } catch {
+    return false; // reg.exe fails when the value does not exist
+  }
+  registerStartup(opts);
+  return true;
+}
+
 /**
  * Remove the HKCU Run entry created by registerStartup. Idempotent: does not
  * throw if the value is already absent (reg DELETE /f tolerates a missing value;
