@@ -204,6 +204,24 @@ export function ensureNotesDir(notesDir: string): void {
 }
 
 // ---------------------------------------------------------------------------
+// Default folder: used for sites that have no folder of their own yet
+// ---------------------------------------------------------------------------
+
+export function defaultRoot(plat: NodeJS.Platform, home: string): string {
+  return plat === 'win32' ? join(home, 'Documents', 'stikfix-notes') : join(home, 'stikfix-notes');
+}
+
+/** The folder a previous setup wrote to config.json, if there is one. */
+export function savedRoot(configPath: string): string | undefined {
+  try {
+    const { root } = JSON.parse(readFileSync(configPath, 'utf8')) as { root?: unknown };
+    return typeof root === 'string' && root !== '' ? root : undefined;
+  } catch {
+    return undefined; // not set up yet, or the file is damaged
+  }
+}
+
+// ---------------------------------------------------------------------------
 // writeTokenFile (HOST-12)
 // ---------------------------------------------------------------------------
 

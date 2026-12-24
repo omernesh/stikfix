@@ -5,6 +5,11 @@ All notable changes to **stikfix** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- **`npx stikfix init` no longer needs a project folder.** Run it once, from anywhere, and it covers all your projects. Without `--root` it keeps the default folder you already have, or uses `stikfix-notes` in your home folder (in Documents on Windows). Before, it used the folder you ran it in.
+
 ## [1.8.0] - 2026-12-24
 
 ### Upgrading from 1.7.1 or older

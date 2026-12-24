@@ -27,7 +27,7 @@ import { resolve, join, basename } from 'node:path';
 import { homedir } from 'node:os';
 import { parseArgs } from 'node:util';
 
-import { VERSION } from './config.js';
+import { VERSION, defaultRoot } from './config.js';
 import { startHttpHost } from './index.js';
 import { runNativeHost } from './native-host.js';
 import { runDoctor } from './doctor.js';
@@ -55,14 +55,6 @@ function getUserArgs(): string[] {
 const CONFIG_DIR = join(homedir(), '.config', 'stikfix');
 const CONFIG_PATH = join(CONFIG_DIR, 'config.json');
 
-/** Default notes root for the installer when --root is omitted. */
-function defaultRoot(): string {
-  if (process.platform === 'win32') {
-    return join(homedir(), 'Documents', 'stikfix-notes');
-  }
-  return join(homedir(), 'stikfix-notes');
-}
-
 async function runRegister(args: string[]): Promise<void> {
   const { values } = parseArgs({
     args,
@@ -81,7 +73,7 @@ async function runRegister(args: string[]): Promise<void> {
     typeof values['host-exe'] === 'string' && values['host-exe'] ? (values['host-exe'] as string) : process.execPath,
   );
   const root = resolve(
-    typeof values['root'] === 'string' && values['root'] ? (values['root'] as string) : defaultRoot(),
+    typeof values['root'] === 'string' && values['root'] ? (values['root'] as string) : defaultRoot(process.platform, homedir()),
   );
   const extensionId =
     typeof values['extension-id'] === 'string' && values['extension-id']
