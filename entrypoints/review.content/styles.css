@@ -1255,3 +1255,32 @@
 .sfx-draw-save:hover {
   background: var(--sfx-pill-accent-hover);
 }
+
+/* First-time hint, below the toolbar; the notes panel opens over it */
+.sfx-first-hint {
+  position: fixed;
+  top: 68px;
+  right: 16px;
+  z-index: 3;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 32px);
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--sfx-pill-accent);
+  color: #ffffff;
+  font: 13px/1.4 system-ui, -apple-system, sans-serif;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+
+.sfx-first-hint button {
+  border: none;
+  padding: 2px 4px;
+  background: transparent;
+  color: inherit;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}

@@ -158,6 +158,7 @@ export function mountChip(
   const folderBtn = document.createElement('button');
   folderBtn.className = 'sfx-chip-btn sfx-btn-folder';
   folderBtn.textContent = 'Choose folder';
+  folderBtn.title = "Choose the project folder for this site's notes";
   folderBtn.hidden = true;
   chip.appendChild(folderBtn);
 
@@ -165,6 +166,7 @@ export function mountChip(
   const pickerBtn = document.createElement('button');
   pickerBtn.className = 'sfx-chip-btn sfx-picker-btn';
   pickerBtn.textContent = '🎯';
+  pickerBtn.title = 'Pick an element of the page to write a note about';
   pickerBtn.setAttribute('aria-label', 'Pick element');
   pickerBtn.setAttribute('aria-pressed', 'false');
   chip.appendChild(pickerBtn);
@@ -173,6 +175,7 @@ export function mountChip(
   const panelBtn = document.createElement('button');
   panelBtn.className = 'sfx-chip-btn sfx-panel-btn';
   panelBtn.textContent = '📋';
+  panelBtn.title = 'Show or hide the list of notes';
   panelBtn.setAttribute('aria-label', 'Toggle notes panel');
   panelBtn.setAttribute('aria-pressed', 'false');
   panelBtn.addEventListener('click', () => {
@@ -246,6 +249,7 @@ export function mountChip(
   const exitBtn = document.createElement('button');
   exitBtn.className = 'sfx-chip-btn sfx-btn-exit';
   exitBtn.textContent = '×';
+  exitBtn.title = 'Close stikfix on this page. Your notes stay.';
   exitBtn.setAttribute('aria-label', 'Exit Review Mode');
   chip.appendChild(exitBtn);
 
@@ -388,7 +392,8 @@ function renderRoutedLabel(
   folderBtn.hidden = true;
 
   // textContent only — no innerHTML (Pattern 9)
-  label.textContent = `→ ${host.displayName ?? host.name} · ${host.notesDir}`;
+  // Only the name fits; the path is in the tooltip.
+  label.textContent = host.displayName ?? host.name;
   dot.classList.remove('sfx-dot-error');
 
   // D-09: .onclick = assignment (idempotent — prevents stacking on re-renders)
@@ -398,7 +403,7 @@ function renderRoutedLabel(
   };
   // UI-SPEC §4: cursor + tooltip signal clickability
   label.style.cursor = 'pointer';
-  label.title = 'Change project';
+  label.title = `Notes go to ${host.notesDir}\nClick to change the project.`;
   label.classList.add('sfx-label-routed');
 }
 
