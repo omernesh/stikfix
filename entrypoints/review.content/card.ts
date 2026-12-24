@@ -1059,13 +1059,16 @@ function _doElementSend(
   discardBtn.disabled = true;
   textarea.readOnly = true;
 
+  // The user has agreed to send this note without its automatic screenshot.
+  const withoutShot = sendBtn.dataset.withoutShot !== undefined;
+
   // Freeze rect at click time — never re-measure (Pitfall 2)
   const frozenRect = elementCtx.rect ?? { x: 0, y: 0, width: 0, height: 0 };
 
   // Helper: restore controls on failure
   function restoreControls(): void {
     sendBtn.disabled = false;
-    sendBtn.textContent = 'Send';
+    sendBtn.textContent = sendBtn.dataset.withoutShot === undefined ? 'Send' : 'Send without screenshot';
     discardBtn.disabled = false;
     textarea.readOnly = false;
   }
@@ -1087,12 +1090,12 @@ function _doElementSend(
   }
 
   // Step 2: hide all sfx surfaces synchronously (own-UI must be absent from capture)
-  setSfxVisibility(false);
+  if (!withoutShot) setSfxVisibility(false);
 
   // Steps 3-6: async capture sequence
   (async () => {
-    let plus1DataUrl: string;
-    try {
+    let plus1DataUrl: string | null = null;
+    if (!withoutShot) try {
       // Step 3: wait two rAFs — ensures repaint before capture (Pitfall 3)
       await waitTwoRafs();
 
@@ -1120,8 +1123,10 @@ function _doElementSend(
     } catch (_capErr) {
       // Step 6 (capture fail path): restore UI visibility first, then controls
       setSfxVisibility(true);
+      // The browser may refuse this page every time, which must not keep the note from being sent.
+      sendBtn.dataset.withoutShot = '';
       restoreControls();
-      showToastFn('Screenshot capture failed — note not sent', true);
+      showToastFn('The screenshot failed, so the note was not sent yet. You can send it without one.', true);
       return;
     }
 
@@ -1146,7 +1151,7 @@ function _doElementSend(
       // CAM-06: +1 is the element auto-highlight; region thumbnails follow as +2, +3, …
       // thumbnails[].kind is already set as '+2', '+3', … (offset by 1 in camera handler)
       screenshots: [
-        {
+        ...(plus1DataUrl === null ? [] : [{
           kind: '+1',
           mime: 'image/png' as const,
           dataUrl: plus1DataUrl,
@@ -1156,8 +1161,9 @@ function _doElementSend(
             width: frozenRect.width,
             height: frozenRect.height,
           },
-        },
-        ...thumbnails.map(t => ({ kind: t.kind, mime: 'image/png' as const, dataUrl: t.dataUrl })),
+        }]),
+        // The host numbers the files by position, so the labels must follow when +1 is missing.
+        ...thumbnails.map((t, i) => ({ kind: plus1DataUrl === null ? `+${i + 1}` : t.kind, mime: 'image/png' as const, dataUrl: t.dataUrl })),
       ],
     };
 

@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A full disk or a crash no longer destroys the note you are editing ([#38](https://github.com/omernesh/stikfix/issues/38)).** The old note stays until the new text is completely on the disk. A new note that cannot be saved leaves no broken files behind.
 - **An unsent note is no longer lost ([#37](https://github.com/omernesh/stikfix/issues/37)).** Its text, screenshots and element come back after a reload, a click on a link, Esc, a click on another note, or closing the review tools. Only Send and Cancel end a note. Unsaved changes to an existing note are kept too. Very large screenshots are not kept, and nothing is kept from private windows.
 - **Saving an edit no longer overwrites a change made elsewhere ([#39](https://github.com/omernesh/stikfix/issues/39)).** When an agent, another computer or another tab changed the note in the meantime, stikfix shows both texts and asks you to save again.
+- An element note can be sent without its screenshot when the browser refuses to take one ([#41](https://github.com/omernesh/stikfix/issues/41)).
 - Clicking a pin while writing a note no longer disables the + button.
 - A note you are writing stays open when a web app changes the address without reloading the page.
 ### Added
