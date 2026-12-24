@@ -19,6 +19,7 @@ import { createInterface } from 'node:readline';
 
 import { registerNativeHost, createLauncherFiles, refreshStartup, registerStartup, unregisterStartup, teardownHost, DEFAULT_GECKO_ID } from '../host/src/bootstrap/register.js';
 import type { TargetBrowser } from '../host/src/bootstrap/register.js';
+import { createRoot, defaultRoot, savedRoot } from '../host/src/config.js';
 import { STABLE_EXTENSION_ID, MANIFEST_PUBLIC_KEY } from '../host/src/extension-id.js';
 import { installExtension, removeExtension } from './extension-install.js';
 import { hostDir, installHost, removeHost } from './host-install.js';
@@ -141,13 +142,11 @@ if (subcommand === 'init') {
   const rawPort = values['port'];
   const rawBrowser = values['browser'];
 
-  // --root is optional: when omitted, default to the current working directory
-  // so `npx stikfix init` "just works" in the project folder you're standing in.
-  const rootArg: string =
-    rawRoot && typeof rawRoot === 'string' ? rawRoot : process.cwd();
-  if (!rawRoot || typeof rawRoot !== 'string') {
-    console.error(`stikfix init: no --root given, using current directory: ${process.cwd()}`);
-  }
+  // --root is optional: stikfix is set up once per user, and every site gets its own
+  // folder on its first note. Without it, keep the folder of the last setup, so that
+  // updating from any directory changes nothing.
+  const givenRoot = typeof rawRoot === 'string' && rawRoot !== '' ? rawRoot : undefined;
+  const rootArg = givenRoot ?? savedRoot(CONFIG_PATH) ?? defaultRoot(process.platform, homedir());
 
   // Resolve target browser (default chrome — covers Chrome + Edge).
   const browser: TargetBrowser = resolveBrowser(rawBrowser);
@@ -172,6 +171,13 @@ if (subcommand === 'init') {
   const root = resolve(rootArg);
   const name = basename(root);
   const notesDir = join(root, 'notes');
+  if (givenRoot === undefined) {
+    const problem = createRoot(root);
+    if (problem) {
+      console.error('stikfix init: ' + problem);
+      process.exit(1);
+    }
+  }
 
   // __dirname is dist/host/ of the package or the checkout.
   const projectRoot = resolve(join(__dirname, '..', '..'));
@@ -258,7 +264,7 @@ if (subcommand === 'init') {
         console.log(
           enabled
             ? '  Startup:      enabled — the host will start on Windows login.'
-            : '  Startup:      not enabled (enable with: npx --yes stikfix@latest init --root <dir> --startup).',
+            : '  Startup:      not enabled (enable with: npx --yes stikfix@latest init --startup).',
         );
       } catch (err) {
         console.warn(
@@ -287,7 +293,7 @@ if (subcommand === 'init') {
   console.log('stikfix: native host registered successfully.');
   console.log('');
   console.log('  Extension ID: ' + extensionId);
-  console.log('  Root:         ' + root);
+  console.log('  Root:         ' + root + (givenRoot === undefined ? '  (choose another with --root <dir>)' : ''));
   console.log('  Notes dir:    ' + notesDir);
   console.log('');
 
@@ -368,7 +374,7 @@ if (subcommand === 'init') {
   console.log('');
 
   console.log('To keep the host up-to-date:');
-  console.log('  npx --yes stikfix@latest init --root ' + root);
+  console.log('  npx --yes stikfix@latest init');
   console.log('  Then restart the host if it is running.');
 
 // ---------------------------------------------------------------------------

@@ -204,6 +204,36 @@ export function ensureNotesDir(notesDir: string): void {
 }
 
 // ---------------------------------------------------------------------------
+// Default folder: used for sites that have no folder of their own yet
+// ---------------------------------------------------------------------------
+
+export function defaultRoot(plat: NodeJS.Platform, home: string): string {
+  return plat === 'win32' ? join(home, 'Documents', 'stikfix-notes') : join(home, 'stikfix-notes');
+}
+
+/** Create the notes root. Returns what to tell the user when that is not possible. */
+export function createRoot(root: string): string | undefined {
+  try {
+    mkdirSync(root, { recursive: true });
+    return undefined;
+  } catch (err) {
+    // For example a saved folder on a drive that is not connected.
+    return `cannot use the notes folder ${root}: ${err instanceof Error ? err.message : String(err)}\n` +
+      'Connect the drive, or choose another folder: npx --yes stikfix@latest init --root <folder>';
+  }
+}
+
+/** The folder a previous setup wrote to config.json, if there is one. */
+export function savedRoot(configPath: string): string | undefined {
+  try {
+    const { root } = JSON.parse(readFileSync(configPath, 'utf8')) as { root?: unknown };
+    return typeof root === 'string' && root !== '' ? root : undefined;
+  } catch {
+    return undefined; // not set up yet, or the file is damaged
+  }
+}
+
+// ---------------------------------------------------------------------------
 // writeTokenFile (HOST-12)
 // ---------------------------------------------------------------------------
 
