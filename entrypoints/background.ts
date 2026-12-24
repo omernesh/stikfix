@@ -97,6 +97,7 @@ async function saveDiscovered(discovered: HostEntry[]): Promise<HostEntry[]> {
   const [registry, tokens] = await Promise.all([sfxRegistry.getValue(), sfxTokens.getValue()]);
   const named = withRegistryNames(registry, discovered);
   await sfxRegistry.setValue(reconcileRegistry(registry, named, tokens));
+  for (const host of named) updateMonitor.hostSeen(host.version).catch(console.error);
   return named;
 }
 
@@ -622,7 +623,8 @@ async function handleListAnnotations(
     return relayed;
   }
   try {
-    const body = (await relayed.resp.json()) as { pins: PinDescriptor[] };
+    const body = (await relayed.resp.json()) as { pins: PinDescriptor[]; version?: string };
+    updateMonitor.hostSeen(body.version).catch(console.error);
     return { ok: true, pins: Array.isArray(body.pins) ? body.pins : [] };
   } catch {
     return { ok: false, error: 'Host returned non-JSON on 200' };
@@ -799,6 +801,7 @@ function fetchTokenViaNative(
           withRegistryNames(registry, [{ name: r.name, port, notesDir, origins: [], token, root: knownRoot }])[0].name;
         tokens[name] = token;
         registry[name] = {
+          ...liveHost, // keep the versions it reported
           name,
           port,
           notesDir,
@@ -1470,6 +1473,7 @@ const updateMonitor = createUpdateMonitor({
   isWriting: async () => (await probeReviewTabs()).some((tab) => tab.ui === 'writing'),
   reload: () => chrome.runtime.reload(),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  now: () => Date.now(),
 });
 
 /** Injected into the page: is the review UI there, and is a note or capture open in it? */
@@ -1516,14 +1520,21 @@ async function reviveReviewTabs(): Promise<void> {
   }
 }
 
-/** For the popup: the newest version a host has heard of, if it is newer than this one. */
-async function handleGetUpdate(): Promise<{ ok: true; newer: string | null }> {
+/**
+ * For the popup: the newest version a host has heard of, and the newest host itself,
+ * each only if it is newer than this extension.
+ */
+async function handleGetUpdate(): Promise<{ ok: true; newer: string | null; newerHost: string | null }> {
   updateMonitor.check().catch(console.error);
   const version = chrome.runtime.getManifest().version;
-  const newer = Object.values(await sfxRegistry.getValue())
-    .map((host) => host.latestVersion)
-    .reduce<string | null>((best, v) => (v && isNewer(v, best ?? version) ? v : best), null);
-  return { ok: true, newer };
+  const hosts = Object.values(await sfxRegistry.getValue());
+  const newest = (versions: (string | undefined)[]) =>
+    versions.reduce<string | null>((best, v) => (v && isNewer(v, best ?? version) ? v : best), null);
+  return {
+    ok: true,
+    newer: newest(hosts.map((host) => host.latestVersion)),
+    newerHost: newest(hosts.map((host) => host.version)),
+  };
 }
 
 chrome.runtime.onUpdateAvailable.addListener(() => {

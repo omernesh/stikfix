@@ -26,6 +26,8 @@ export interface HostEntry {
   token: string | null;
   /** Absolute project root from /status; absent on entries saved by older versions. */
   root?: string;
+  /** The host's own version. */
+  version?: string;
   /** Newest published stikfix version the host knows of. */
   latestVersion?: string;
   /**
