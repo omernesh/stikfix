@@ -1,8 +1,8 @@
 /**
  * Unsent notes and unsaved edits, kept in the browser until they are sent or discarded.
  *
- * One draft per page for a new note, and one per note for an edit. No DOM or chrome calls
- * here: the caller passes the storage in.
+ * Every open note has a draft of its own, so two tabs on one page never touch each other's.
+ * No DOM or chrome calls here: the caller passes the storage in.
  */
 
 import type { ElementContext } from './types.js';
@@ -15,8 +15,10 @@ export interface Draft {
   element?: ElementContext;
   /** For an edit: the note's text when the edit began. */
   base?: string;
-  /** Lets the host recognize a note that was sent although the reply never arrived. */
-  requestId?: string;
+  /** Tells drafts apart, and lets the host recognize a note whose reply never arrived. */
+  requestId: string;
+  /** The tab it was written in. */
+  tabId?: number;
   savedAt: number;
 }
 
@@ -35,8 +37,15 @@ const MAX_SHOTS_CHARS = 2_000_000;
 const MAX_ALL_SHOTS_CHARS = 4_000_000;
 export const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
-/** A new note belongs to the full address: ?id=1 and ?id=2 can be different things. */
-export function draftKey(pageUrl: string, serial?: string): string {
+/** Not crypto.randomUUID: it does not exist on plain-http pages. */
+export const newRequestId = (): string =>
+  Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(16)).join('-');
+
+/**
+ * Where drafts belong: a page, or a note that is being edited.
+ * A new note belongs to the full address: ?id=1 and ?id=2 can be different things.
+ */
+export function draftPlace(pageUrl: string, serial?: string): string {
   const { origin, pathname, search } = new URL(pageUrl);
   return PREFIX + origin + pathname + (serial === undefined ? search : `#${serial}`);
 }
@@ -49,6 +58,8 @@ export function editToRestore(draft: Draft | null, current: string): 'none' | 'r
   if (!draft || draft.text === current) return 'none';
   return draft.base === current ? 'restore' : 'outdated';
 }
+
+const keyOf = (place: string, requestId: string): string => `${place}|${requestId}`;
 
 const shotsSize = (draft: Pick<Draft, 'shots'>): number =>
   draft.shots.reduce((sum, shot) => sum + shot.dataUrl.length, 0);
@@ -68,9 +79,42 @@ async function makeRoom(area: DraftArea, needed: number, except: string): Promis
   }
 }
 
-export async function loadDraft(area: DraftArea, key: string): Promise<Draft | null> {
-  const draft = (await area.get(key).catch(() => ({}) as Record<string, unknown>))[key] as Draft | undefined;
-  return draft && typeof draft.text === 'string' && Array.isArray(draft.shots) ? draft : null;
+async function draftsAt(area: DraftArea, place: string): Promise<[key: string, draft: Draft][]> {
+  const all = await area.get(null).catch(() => ({}) as Record<string, unknown>);
+  return (Object.entries(all) as [string, Draft | undefined][]).filter(
+    (entry): entry is [string, Draft] => {
+      const [key, draft] = entry;
+      return !!draft && typeof draft.text === 'string' && Array.isArray(draft.shots) &&
+        typeof draft.requestId === 'string' && key === keyOf(place, draft.requestId);
+    },
+  );
+}
+
+/** Which tab asks, and which other tabs still have their notes for this page. */
+export interface DraftTabs {
+  tabId?: number;
+  busy: number[];
+}
+
+/**
+ * The draft to go on with: the last one of this tab, else the last one that no other tab still
+ * has. It belongs to this tab from then on.
+ */
+export async function takeDraft(area: DraftArea, place: string, { tabId, busy }: DraftTabs): Promise<Draft | null> {
+  const isMine = (draft: Draft) => tabId !== undefined && draft.tabId === tabId;
+  const found = (await draftsAt(area, place))
+    .filter(([, draft]) => isMine(draft) || draft.tabId === undefined || !busy.includes(draft.tabId))
+    .sort(([, a], [, b]) => Number(isMine(b)) - Number(isMine(a)) || b.savedAt - a.savedAt)[0];
+  if (!found) return null;
+  const [key, draft] = found;
+  if (!isMine(draft)) await area.set({ [key]: { ...draft, tabId } }).catch(() => undefined);
+  return draft;
+}
+
+/** The note is deleted: its number can be given to the next one. */
+export async function dropDrafts(area: DraftArea, place: string): Promise<void> {
+  const keys = (await draftsAt(area, place)).map(([key]) => key);
+  if (keys.length > 0) await area.remove(keys);
 }
 
 /** Drops drafts that nobody came back to. */
@@ -80,6 +124,8 @@ export async function pruneDrafts(area: DraftArea, now: number): Promise<void> {
     .map(([key]) => key);
   if (old.length > 0) await area.remove(old);
 }
+
+export type DraftContent = Omit<Draft, 'savedAt' | 'requestId' | 'tabId'>;
 
 export interface DraftKeeper {
   /** Something was typed or captured: save shortly. */
@@ -93,15 +139,17 @@ export interface DraftKeeper {
 }
 
 /**
- * Saves what `read` returns under `key()`. When the address changes under an open note, the
- * draft moves along, unless another draft is already kept there.
+ * Saves what `read` returns as the draft `requestId()` of `place()`. When the address changes
+ * under an open note, the draft moves along.
  */
 export function createDraftKeeper(
   area: DraftArea,
-  key: () => string,
-  read: () => Omit<Draft, 'savedAt'>,
+  place: () => string,
+  requestId: () => string,
+  read: () => DraftContent,
+  tabId?: number,
 ): DraftKeeper {
-  let current = key();
+  let current: string | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let cleared = false;
   let queue: Promise<void> = Promise.resolve();
@@ -112,11 +160,9 @@ export function createDraftKeeper(
 
   async function save(draft: Omit<Draft, 'savedAt'>, wanted: string): Promise<void> {
     if (cleared) return;
-    if (draft.text.trim() === '' && draft.shots.length === 0) return area.remove(current);
-    if (wanted !== current && !(await loadDraft(area, wanted))) {
-      await area.remove(current);
-      current = wanted;
-    }
+    if (draft.text.trim() === '' && draft.shots.length === 0) return area.remove(current ?? wanted);
+    if (current !== undefined && current !== wanted) await area.remove(current);
+    current = wanted;
     const full: Draft = { ...draft, shots: shotsSize(draft) > MAX_SHOTS_CHARS ? [] : draft.shots, savedAt: Date.now() };
     if (full.shots.length > 0) await makeRoom(area, shotsSize(full), current);
     try {
@@ -130,8 +176,8 @@ export function createDraftKeeper(
     if (timer === undefined) return;
     clearTimeout(timer);
     timer = undefined;
-    const draft = read();
-    const wanted = key();
+    const draft = { ...read(), requestId: requestId(), tabId };
+    const wanted = keyOf(place(), draft.requestId);
     enqueue(() => save(draft, wanted));
   }
 
@@ -144,7 +190,8 @@ export function createDraftKeeper(
       cleared = true;
       clearTimeout(timer);
       timer = undefined;
-      enqueue(() => area.remove(current));
+      const wanted = keyOf(place(), requestId());
+      enqueue(() => area.remove(current ?? wanted));
     },
     settled: () => queue,
   };

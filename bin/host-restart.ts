@@ -13,7 +13,8 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { readFileSync, readdirSync, readlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { probeExistingHost, type RunningHost } from '../host/src/probe.js';
+import { PORT_RANGE_END, PORT_RANGE_START } from '../host/src/bind.js';
+import { probeExistingHost, probePort, type RunningHost } from '../host/src/probe.js';
 
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
@@ -151,7 +152,9 @@ export async function restartHost(opts: {
   if (kind === 'unknown') return notStopped('it was started in another way than by stikfix itself');
 
   try {
-    process.kill(owner.pid); // SIGTERM: the host answers what it is working on, then ends
+    // Linux and macOS: the host answers what it is working on, then ends. Windows ends it at once;
+    // no half note stays behind (safe-write.ts), and the page keeps the note until it is saved.
+    process.kill(owner.pid);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ESRCH') return notStopped((err as Error).message);
   }
@@ -169,6 +172,16 @@ export async function restartHost(opts: {
   let started: RunningHost | null = null;
   await until(async () => (started = await runningHost(root)) !== null, 15_000);
   return started ? { kind: 'restarted', from, port: (started as RunningHost).port } : { kind: 'not-started', from };
+}
+
+const ALL_PORTS = Array.from({ length: PORT_RANGE_END - PORT_RANGE_START + 1 }, (_, i) => PORT_RANGE_START + i);
+
+/** The folders of all other hosts that are running: each project can have its own. */
+export async function otherRoots(root: string, ports = ALL_PORTS): Promise<string[]> {
+  const hosts = await Promise.all(ports.map((port) => probePort(port)));
+  const roots = new Set(hosts.flatMap((host) => (host ? [resolve(host.root)] : [])));
+  roots.delete(resolve(root));
+  return [...roots].sort();
 }
 
 /** What init tells the user about it; null when there is nothing to say. */

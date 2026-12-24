@@ -25,7 +25,14 @@ export interface RunningHost {
  *
  * Bounded by a 700 ms timeout. Uses node:http only (builtins, no new deps).
  */
-export function probeExistingHost(root: string, port: number): Promise<RunningHost | null> {
+export async function probeExistingHost(root: string, port: number): Promise<RunningHost | null> {
+  const host = await probePort(port);
+  if (!host || resolvePath(host.root) !== resolvePath(root)) return null;
+  return host.version === undefined ? { port } : { port, version: host.version };
+}
+
+/** The stikfix host on this port, whatever folder it is for. */
+export function probePort(port: number): Promise<(RunningHost & { root: string }) | null> {
   return new Promise((resolve) => {
     const options: http.RequestOptions = {
       hostname: BIND_HOST,
@@ -46,10 +53,10 @@ export function probeExistingHost(root: string, port: number): Promise<RunningHo
           const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
           if (
             body['app'] === 'stikfix' &&
-            typeof body['root'] === 'string' &&
-            resolvePath(body['root'] as string) === resolvePath(root)
+            typeof body['root'] === 'string'
           ) {
-            resolve(typeof body['version'] === 'string' ? { port, version: body['version'] } : { port });
+            const found = { port, root: body['root'] };
+            resolve(typeof body['version'] === 'string' ? { ...found, version: body['version'] } : found);
           } else {
             resolve(null);
           }

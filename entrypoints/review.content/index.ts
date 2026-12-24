@@ -16,8 +16,8 @@ import { mountFab } from './fab.js';
 import { mountHint, removeHint } from './hint.js';
 import { openCard, closeCard, openElementCard } from './card.js';
 import { isCardActive } from './card-state.js';
-import { draftArea } from './draft-area.js';
-import { draftKey, loadDraft } from '../../lib/drafts.js';
+import { loadDraft } from './draft-area.js';
+import { draftPlace } from '../../lib/drafts.js';
 import type { Draft } from '../../lib/drafts.js';
 import { showToast } from './toast.js';
 import { SFX_MSG } from '../../lib/types.js';
@@ -89,7 +89,7 @@ export default defineContentScript({
         // chip.ts will call onPickerClick(el) when the user clicks a page element
         // in pick mode. The handler is a safe no-op when resolvedTabId is still null
         // (matches the existing FAB skip behavior when tabId rejects).
-        const pageDraft = () => loadDraft(draftArea(), draftKey(window.location.href));
+        const pageDraft = () => loadDraft(draftPlace(window.location.href));
 
         const openElement = (elementCtx: ElementContext, reArm: () => void, draft?: Draft) => {
           if (resolvedTabId === null) return;

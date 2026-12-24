@@ -5,7 +5,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describeRestart, hostKind, restartHost, stopCommand } from '../../bin/host-restart.js';
+import { describeRestart, hostKind, otherRoots, restartHost, stopCommand } from '../../bin/host-restart.js';
 
 describe('which process counts as our host', () => {
   const cases: Array<[NodeJS.Platform, string, string, string]> = [
@@ -144,6 +144,13 @@ describe('restartHost with real processes', () => {
       assert.ok(!text.includes('secret'));
     });
   }
+
+  test('hosts of other projects are found, and only those', async () => {
+    await start(program('1.8.0'));
+    const port = Number(readFileSync(join(root, '.stikfix-port'), 'utf8'));
+    assert.deepEqual(await otherRoots(join(dir, 'default'), [port, 1]), [root]);
+    assert.deepEqual(await otherRoots(root, [port, 1]), []);
+  });
 
   test('a new host that does not start is reported', { timeout: 60_000 }, async () => {
     const old = await start(program('1.8.0'));

@@ -71,6 +71,25 @@ test('createFile never overwrites', async () => {
   assert.equal(readFileSync(path, 'utf8'), 'one');
 });
 
+test('a new file has its name only when it is complete', async () => {
+  const path = join(dir, 'a.md');
+  await createFile(path, 'text', async (temp) => {
+    assert.equal(readFileSync(temp, 'utf8'), 'text');
+    assert.deepEqual(readdirSync(dir).filter((name) => !/^\.a\.md\..*\.tmp$/.test(name)), []);
+    writeFileSync(path, 'came first');
+    throw Object.assign(new Error('taken'), { code: 'EEXIST' });
+  }).then(() => assert.fail('it replaced a file'), (err) => assert.equal(err.code, 'EEXIST'));
+  assert.equal(readFileSync(path, 'utf8'), 'came first');
+  assert.deepEqual(readdirSync(dir), ['a.md']);
+});
+
+test('a new file is also saved on a drive without links', async () => {
+  const path = join(dir, 'a.md');
+  await createFile(path, 'text', fail('EPERM'));
+  assert.equal(readFileSync(path, 'utf8'), 'text');
+  assert.deepEqual(readdirSync(dir), ['a.md']);
+});
+
 test('a new note that fails halfway leaves nothing of itself, and spares files of others', async (t) => {
   // The second screenshot's name is taken, as when two hosts write to one folder.
   t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 0, 2, 3, 4, 5) });
