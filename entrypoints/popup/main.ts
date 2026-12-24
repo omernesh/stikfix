@@ -740,7 +740,19 @@ async function renderVersion(): Promise<void> {
   versionEl.textContent = `Version ${chrome.runtime.getManifest().version}`;
   const resp = (await chrome.runtime
     .sendMessage({ type: SFX_MSG.GET_UPDATE })
-    .catch(() => undefined)) as { newer?: string | null } | undefined;
+    .catch(() => undefined)) as { newer?: string | null; newerHost?: string | null } | undefined;
+  if (resp?.newerHost) {
+    versionEl.append(
+      `. The host is already on ${resp.newerHost}. The extension follows by itself once no note is open. If it doesn't, restart the browser or `,
+      el('a', {
+        href: 'https://github.com/omernesh/stikfix#staying-up-to-date',
+        target: '_blank',
+        textContent: 'load it again',
+      }),
+      '.',
+    );
+    return;
+  }
   if (!resp?.newer) return;
   versionEl.append(
     ' · ',
