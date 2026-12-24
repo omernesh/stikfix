@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - The Windows installer now warns when another account approved it. It would set stikfix up for that account and not for yours ([#43](https://github.com/omernesh/stikfix/issues/43)).
+- The Windows installer ends with what to do when the browser refuses the extension, which is normal on home PCs. The guide says so too ([#42](https://github.com/omernesh/stikfix/issues/42)).
 
 ## [1.8.0] - 2026-12-24
 
