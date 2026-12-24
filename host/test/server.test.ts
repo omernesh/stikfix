@@ -307,13 +307,25 @@ describe('stikfix-host server integration', () => {
     it('an element note is not repeated because its own screenshot looks different now', async () => {
       const element = (tail: string, more: object[] = []) => ({
         requestId: 'r5', mode: 'element', element: { selector: '#a' },
-        screenshots: [{ kind: '+1', mime: 'image/png', dataUrl: `data:image/png;base64,iVBORw0KGgo${tail}` }, ...more],
+        screenshots: [{ kind: '+1', mime: 'image/png', dataUrl: `data:image/png;base64,iVBORw0KGgo${tail}`, rect: { x: 1, y: 1, width: 1, height: 1 } }, ...more],
       });
       const a = await post(element('='));
       assert.equal(a.status, 200);
       assert.equal((await post(element('AAAA='))).file, a.file);
       const byHand = [{ kind: '+2', mime: 'image/png', dataUrl: 'data:image/png;base64,iVBORw0KGgo=' }];
       assert.notEqual((await post(element('=', byHand))).file, a.file);
+    });
+
+    it('an element note without its own screenshot: one taken by hand counts, although it is +1 then', async () => {
+      const element = (...tails: string[]) => ({
+        requestId: 'r7', mode: 'element', element: { selector: '#a' },
+        screenshots: tails.map((tail, i) => ({ kind: `+${i + 1}`, mime: 'image/png', dataUrl: `data:image/png;base64,iVBORw0KGgo${tail}` })),
+      });
+      const none = await post(element());
+      const added = await post(element('='));
+      const replaced = await post(element('AAAA='));
+      assert.equal(new Set([none.file, added.file, replaced.file]).size, 3);
+      assert.equal((await post(element('AAAA='))).file, replaced.file);
     });
 
     it('a restarted host still knows what was sent; a deleted note is written again', async () => {
