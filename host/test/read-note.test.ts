@@ -16,7 +16,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, readFileSync, utimesSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse as yamlParse } from 'yaml';
@@ -345,6 +345,41 @@ describe('notes edited by hand or by an agent', () => {
     assert.deepStrictEqual(pins.map((p) => p.serial), ['0002']);
     assert.deepStrictEqual(unreadable, ['0001-20260603-100000.md']);
     assert.strictEqual(listAnnotations(dir, 'https://example.com/').length, 1);
+  });
+
+  test('unchanged notes come from memory, changed ones from the file (#45)', () => {
+    const file = '0001-20260603-100000.md';
+    const old = new Date(Date.now() - 60_000);
+    const write = (text: string, fm: Record<string, unknown> = FM) => {
+      writeFixture(dir, file, { ...fm, rect: { x: 1, y: 2, width: 3, height: 4 } }, text);
+      utimesSync(join(dir, file), old, old);
+    };
+    const later = { now: Date.now() + 60_000 };
+    const list = () => listAnnotations(dir, 'https://example.com/', later);
+    write('one');
+    const first = list();
+    assert.strictEqual(first[0].text, 'one');
+    // The same object again: the file was not parsed a second time.
+    assert.strictEqual(list()[0].rect, first[0].rect);
+    // Same size and same modification time, as after a sync tool or a restore.
+    write('two');
+    assert.strictEqual(list()[0].text, 'two');
+    write('off', { ...FM, status: 'read' });
+    assert.strictEqual(list().length, 0);
+    rmSync(join(dir, file));
+    assert.strictEqual(list().length, 0);
+    write('new');
+    assert.strictEqual(list()[0].text, 'new');
+  });
+
+  test('a note that changed a moment ago is not kept in memory (#45)', () => {
+    const file = '0001-20260603-100000.md';
+    writeFixture(dir, file, { ...FM, rect: { x: 1, y: 2, width: 3, height: 4 } }, 'one');
+    const list = (now: number) => listAnnotations(dir, 'https://example.com/', { now })[0].rect;
+    const soon = Date.now();
+    assert.notStrictEqual(list(soon), list(soon));
+    const later = soon + 60_000;
+    assert.strictEqual(list(later), list(later));
   });
 
   test('CRLF notes are listed and editable', async () => {
