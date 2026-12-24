@@ -14,7 +14,7 @@
 /**
  * Show a toast notification inside the shadow-root container.
  *
- * Success: role="status", aria-live="polite", auto-dismiss after 3000ms via opacity fade.
+ * Success: role="status", aria-live="polite", auto-dismiss after 3 s, longer texts after 8 s.
  * Error: role="alert", aria-live="assertive", persists until × is clicked.
  *
  * @param container  The shadow-root container from createShadowRootUi onMount
@@ -64,12 +64,12 @@ export function showToast(container: HTMLElement, msg: string, isError: boolean)
 
   container.appendChild(toast);
 
-  // Success auto-dismiss after 3000ms via opacity transition then remove
+  // Success auto-dismiss via opacity transition then remove
   if (!isError) {
     setTimeout(() => {
       toast.style.opacity = '0';
       // Remove after CSS transition completes (200ms declared in styles.css)
       setTimeout(() => toast.remove(), 200);
-    }, 3000);
+    }, msg.length > 60 ? 8000 : 3000); // long enough to read
   }
 }

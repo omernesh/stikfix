@@ -616,8 +616,7 @@ function _doSend(
           }
 
           if (resp.ok) {
-            // resp.file is the exact host-returned filename — never client-reconstructed
-            const outcome: SendOutcome = { kind: 'ok', file: resp.file, syncError: resp.syncError };
+            const outcome: SendOutcome = { kind: 'ok', file: resp.file, serial: resp.serial, syncError: resp.syncError };
             const spec = mapSendOutcome(outcome);
             showToastFn(spec.message, spec.isError);
             forgetDraft(textarea);
@@ -1198,7 +1197,7 @@ function _doElementSend(
             }
 
             if (resp.ok) {
-              const outcome: SendOutcome = { kind: 'ok', file: resp.file, syncError: resp.syncError };
+              const outcome: SendOutcome = { kind: 'ok', file: resp.file, serial: resp.serial, syncError: resp.syncError };
               const spec = mapSendOutcome(outcome);
               showToastFn(spec.message, spec.isError);
               forgetDraft(textarea);
