@@ -13,7 +13,7 @@ import './panel.css';
 import { SFX_LIST_ANNOTATIONS, SFX_DELETE_ANNOTATION } from '../../lib/types.js';
 import { isTestNote, TEST_NOTE_TEXT } from '../../lib/test-notes.js';
 import { noteName } from '../../lib/note-name.js';
-import { focusOn } from './focus.js';
+import { focusNext } from './focus.js';
 import { openPinCard, scrollToPinBySerial } from './pin.js';
 
 // PinDescriptor shape returned by the SW relay
@@ -288,7 +288,7 @@ export function togglePanel(): void {
     _open = false;
     const hadFocus = _panelEl.contains((_panelEl.getRootNode() as ShadowRoot).activeElement);
     _panelEl.style.display = 'none';
-    if (hadFocus) focusOn(_container?.querySelector<HTMLElement>('.sfx-panel-btn'));
+    if (hadFocus) focusNext(_container?.querySelector<HTMLElement>('.sfx-panel-btn'));
   } else {
     _open = true;
     _panelEl.style.display = '';

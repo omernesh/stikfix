@@ -24,7 +24,7 @@ import { SFX_MSG } from '../../lib/types.js';
 import type { ElementContext } from '../../lib/types.js';
 import { captureElementContext } from '../../lib/element-context.js';
 import { exitPickMode } from './picker.js';
-import { focusOn, keepFocus, stopKeepingFocus } from './focus.js';
+import { focusToolbar, keepFocus, stopKeepingFocus } from './focus.js';
 import { mountPins, teardownPins } from './pin.js';
 import { mountPanel, togglePanel, teardownPanel, refreshPanel } from './panel.js';
 import { startPinPolling, stopPinPolling } from './poll.js';
@@ -235,7 +235,7 @@ export default defineContentScript({
               refreshChipRoute(container);
             };
             const urlChangeListener = (msg: { type?: string }) => {
-              if (msg?.type === SFX_MSG.FOCUS_TOOLBAR) focusOn(container.querySelector<HTMLElement>('.sfx-picker-btn'));
+              if (msg?.type === SFX_MSG.FOCUS_TOOLBAR) focusToolbar(container);
               if (msg?.type !== SFX_MSG.URL_CHANGED) return;
               moveDraftHere();
               pinRefresh?.();

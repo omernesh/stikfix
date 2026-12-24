@@ -365,6 +365,10 @@ export function enterPickMode(
   // page keyboard shortcuts while picking.
   // -------------------------------------------------------------------------
   const onKeyDown = (e: KeyboardEvent) => {
+    // Picking goes on beside an open note and the list. Their keys are theirs.
+    const own = e.composedPath().includes(container) ? (e.composedPath()[0] as Element) : null;
+    if (container.querySelector('#sfx-card') || own?.closest('.sfx-panel')) return;
+    if (own && e.key !== 'Escape' && !own.closest('.sfx-picker-btn')) return;
     if (e.key === 'Escape') {
       exitPickMode();
       onEsc();

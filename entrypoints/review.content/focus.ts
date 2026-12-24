@@ -4,12 +4,26 @@
  * Cards close, lists are drawn again and everything hides for a screenshot. Each time the
  * browser drops the focus, and the next Tab would start at the top of the page. keepFocus()
  * notices that and puts the focus where the user was, or next to it.
+ *
+ * Only for people who work with the keyboard. With the mouse, the focus goes back to the page
+ * when a card closes: otherwise the page's own shortcuts are dead, and Space presses our button.
  */
 
 /** Pins are drawn again only after the notes are loaded. */
 const WAIT_MS = 3000;
 
 let cleanup: (() => void) | null = null;
+/** Did the user get here with keys? Typing a note, Ctrl+Enter and Esc say nothing about that. */
+let byKeyboard = false;
+
+const onPointer = () => {
+  byKeyboard = false;
+};
+const onKey = (e: KeyboardEvent) => {
+  const onButton = (e.composedPath()[0] as Element | undefined)?.tagName === 'BUTTON';
+  if (e.key === 'Tab' || (onButton && (e.key === 'Enter' || e.key === ' '))) byKeyboard = true;
+};
+
 let regions: Record<'polite' | 'assertive', HTMLElement> | null = null;
 
 function usable(el: HTMLElement | null | undefined): boolean {
@@ -20,6 +34,17 @@ export function focusOn(el: HTMLElement | null | undefined): boolean {
   if (!el || !usable(el)) return false;
   el.focus({ preventScroll: true });
   return true;
+}
+
+/** Move the focus on, but only for someone who works with the keyboard. */
+export function focusNext(el: HTMLElement | null | undefined): boolean {
+  return byKeyboard && focusOn(el);
+}
+
+/** The shortcut for the toolbar. */
+export function focusToolbar(container: HTMLElement): void {
+  byKeyboard = true;
+  focusOn(container.querySelector<HTMLElement>('.sfx-picker-btn'));
 }
 
 /** Remember the parts by what they are, because the element itself may be gone later. */
@@ -77,6 +102,7 @@ export function keepFocus(container: HTMLElement): void {
     place.lost = true;
     // Hidden or switched off for a moment, for a screenshot or while sending.
     if (place.el.isConnected) return;
+    if (!byKeyboard) return forget();
     if (place.serial !== undefined && !place.card) {
       const kind = place.part === 'pin' ? '.sfx-pin' : '.sfx-panel-row';
       if (focusOn(find(`${kind}[data-serial="${CSS.escape(place.serial)}"]`))) return;
@@ -101,6 +127,8 @@ export function keepFocus(container: HTMLElement): void {
       if (last === place && place && !root.activeElement && usable(place.el)) forget(); // the user clicked elsewhere
     });
   };
+  document.addEventListener('pointerdown', onPointer, true);
+  document.addEventListener('keydown', onKey, true);
   container.addEventListener('focusin', onFocusIn);
   container.addEventListener('focusout', onFocusOut);
   const observer = new MutationObserver(check);
@@ -116,6 +144,8 @@ export function keepFocus(container: HTMLElement): void {
   cleanup = () => {
     forget();
     observer.disconnect();
+    document.removeEventListener('pointerdown', onPointer, true);
+    document.removeEventListener('keydown', onKey, true);
     container.removeEventListener('focusin', onFocusIn);
     container.removeEventListener('focusout', onFocusOut);
     for (const region of Object.values(regions ?? {})) region.remove();
