@@ -5,6 +5,31 @@ All notable changes to **stikfix** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.0] - Unreleased
+
+### Updating
+- **Windows installer:** click the update in the tray icon. The extension follows by itself.
+- **`npx`:** run `npx --yes stikfix@latest init`, then restart the host. A folder is no longer needed.
+- **From 1.7.1 or older:** also read "Upgrading" under 1.8.0 below. The extension got a new ID there.
+
+### Added
+- **The extension follows a host update right away.** When the host is newer than the extension, the extension updates itself as soon as no note is open, instead of at the next hourly check. If that doesn't work, the popup says so and what to do.
+
+### Changed
+- **`npx stikfix init` no longer needs a project folder.** Run it once, from anywhere, and it covers all your projects. Without `--root` it keeps the default folder you already have, or uses `stikfix-notes` in your home folder (in Documents on Windows). Before, it used the folder you ran it in.
+- **Large projects are faster ([#45](https://github.com/omernesh/stikfix/issues/45)).** The host no longer reads every note again every four seconds, only those that changed.
+
+### Fixed
+- **An unsent note is no longer lost ([#37](https://github.com/omernesh/stikfix/issues/37)).** Its text, screenshots and element come back after a reload, a click on a link, Esc, a click on another note, or closing the review tools. Only Send and Cancel end a note. Unsaved changes to an existing note are kept too. Very large screenshots are not kept, and nothing is kept from private windows.
+- **A note you are writing stays open when a web app changes the address** without reloading the page.
+- **A full disk or a crash no longer destroys the note you are editing ([#38](https://github.com/omernesh/stikfix/issues/38)).** The old note stays until the new text is completely on the disk. A new note that cannot be saved leaves no broken files behind.
+- **Saving an edit no longer overwrites a change made elsewhere ([#39](https://github.com/omernesh/stikfix/issues/39)).** When an agent, another computer or another tab changed the note in the meantime, stikfix shows both texts and asks you to save again.
+- One note that cannot be read, for example while OneDrive is not running, no longer hides all the others. stikfix shows the rest and says that one is missing ([#40](https://github.com/omernesh/stikfix/issues/40)).
+- An element note can be sent without its screenshot when the browser refuses to take one ([#41](https://github.com/omernesh/stikfix/issues/41)).
+- The Windows installer ends with what to do when the browser refuses the extension, which is normal on home PCs. The guide says so too ([#42](https://github.com/omernesh/stikfix/issues/42)).
+- The Windows installer now warns when another account approved it. It would set stikfix up for that account and not for yours ([#43](https://github.com/omernesh/stikfix/issues/43)).
+- Clicking a pin while writing a note no longer disables the + button.
+
 ## [1.8.0] - 2026-12-24
 
 ### Upgrading from 1.7.1 or older
