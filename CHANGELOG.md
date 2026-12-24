@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **When git sync fails, stikfix says in one sentence what is wrong and what to do.** What git itself says is behind "Details". When GitHub finds a secret in a note, it names the file. Passwords and tokens in addresses are hidden.
 
 ### Fixed
+- Windows installer: one Stikfix icon on the desktop instead of two, and none if you don't want one. The Start menu folder is called "Stikfix" instead of "(Default)". No box covers the "Next steps" page any more.
 - Sending a note again after its answer got lost no longer saves it twice, also when the host was restarted in between or the element's screenshot looks different now.
 - An unsent note comes back after a reload even when the app had changed the address and you typed nothing since.
 - Git sync leaves out unfinished files that an ended host left in the notes folder, and the host deletes them when it starts.
