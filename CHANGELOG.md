@@ -5,16 +5,7 @@ All notable changes to **stikfix** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
-### Fixed
-- **The tray icon no longer offers the Windows installer to people who set stikfix up with `npx` ([#25](https://github.com/omernesh/stikfix/issues/25)).** It would have installed a second copy. It now shows the command that updates stikfix and copies it.
-- **Pairing on macOS and Linux finds Node.js when it came from nvm or Homebrew, and works in Edge ([#26](https://github.com/omernesh/stikfix/issues/26)).** Run `npx --yes stikfix@latest init` once to switch.
-- **The project list on the page no longer shows stopped projects as running ([#27](https://github.com/omernesh/stikfix/issues/27)).** They are listed under "Recent", where picking one starts it.
-- **Running `npx stikfix init` from a script or an AI agent no longer switches autostart off ([#24](https://github.com/omernesh/stikfix/issues/24)).** It leaves autostart as it is. `--startup` and `--no-startup` still change it.
-- **stikfix set up with `npx` keeps working when npm's cache is cleared ([#23](https://github.com/omernesh/stikfix/issues/23)).** The launcher, autostart and pairing pointed into that cache. `init` now puts the host into a folder that stays. Run `npx --yes stikfix@latest init` once to switch.
-
-## [1.8.0] - 2026-12-23
+## [1.8.0] - 2026-12-24
 
 ### Upgrading from 1.7.1 or older
 **Run the Windows installer once** (or click the update in the tray icon, which does the same). The extension has a new ID, because the key that signed the old one was lost. Browsers treat it as a different extension, so the old one cannot update itself to it.
@@ -37,6 +28,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Windows installer also puts the extension in `Stikfix\extension`, for PCs where the browser refuses the automatic install.
 
 ### Fixed
+- **The tray icon no longer offers the Windows installer to people who set stikfix up with `npx` ([#25](https://github.com/omernesh/stikfix/issues/25)).** It would have installed a second copy. It now shows the command that updates stikfix and copies it.
+- **Pairing on macOS and Linux finds Node.js when it came from nvm or Homebrew, and works in Edge ([#26](https://github.com/omernesh/stikfix/issues/26)).**
+- **The project list on the page no longer shows stopped projects as running ([#27](https://github.com/omernesh/stikfix/issues/27)).** They are listed under "Recent", where picking one starts it.
+- **Running `npx stikfix init` from a script or an AI agent no longer switches autostart off ([#24](https://github.com/omernesh/stikfix/issues/24)).** It leaves autostart as it is. `--startup` and `--no-startup` still change it.
+- **stikfix set up with `npx` keeps working when npm's cache is cleared ([#23](https://github.com/omernesh/stikfix/issues/23)).** The launcher, autostart and pairing pointed into that cache. `init` now puts the host into a folder that stays.
 - **The popup says what is actually wrong when it can't connect.** It said "Host found" when none was running, and "No projects yet" when one was running but could not be paired. Now it names the problem and shows the next step, with a button that starts the host.
 - Stopped projects no longer have a green "connected" dot in the popup.
 - **Uninstalling on Windows** now stops the running host. Before, the host kept running and its program file stayed behind.
@@ -51,7 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Git sync works for several computers or teammates in one project.** Notes used to stay on your computer once someone else had pushed first. They are now combined with the other person's, without touching your files. Edited, deleted and archived notes are synced too, with the next note.
 - **Two notes with the same number are told apart.** Editing or deleting one could change the other.
 - **A failing git sync is shown when you send a note**, and it can no longer hang waiting for a password. Notes for a folder you picked are synced in that folder's repository.
-- **No more dialogs when Windows starts.** The sign-in launcher could show a script error, for example when the project folder is on a network drive that is not connected yet. It now waits up to two minutes for the folder, stays quiet, and writes the result to `stikfix-launch.log`. Starting the host yourself now tells you if it did not start; it used to say "running" either way.
+- **No more dialogs when Windows starts.** The sign-in launcher could show a script error, for example "The cloud file provider is not running" when the project is in OneDrive, and the host did not start. It now waits up to five minutes until OneDrive or a network drive is ready, stays quiet, and writes the result to `stikfix-launch.log`. Starting the host yourself now tells you if it did not start; it used to say "running" either way.
 - **Security: your pairing token stays out of your git repo.** The host now lists `.stikfix-token` and `.stikfix-port` in the project's local `.git/info/exclude`, so `git add` skips them. If they are already committed, the popup and `stikfix doctor` tell you how to remove them; stikfix does not change your repo itself.
 - **Security: web pages can no longer read your project's path and name from the host.** Only the browser extension and programs on your computer can.
 - **No duplicate note when a reply gets lost.** Pressing Send again returns the note that was already saved.
