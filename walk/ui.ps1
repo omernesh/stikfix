@@ -19,16 +19,16 @@ function Wins($title) { @($A::RootElement.FindAll($T::Children, $all)) | Where-O
 function Find($c) {
   foreach ($w in (Wins $c.win)) {
     try {
-      $cond = if ($c.name) { New-Object Windows.Automation.PropertyCondition($A::NameProperty, [string]$c.name, 'IgnoreCase') } else { $all }
+      $cond = if ($c.name) { [Windows.Automation.PropertyCondition]::new($A::NameProperty, [string]$c.name, [Windows.Automation.PropertyConditionFlags]::IgnoreCase) } else { $all }
       foreach ($e in @($w.FindAll($T::Descendants, $cond))) {
         try {
           if ($c.match -and $e.Current.Name -notmatch $c.match) { continue }
           if ($c.role -and $e.Current.ControlType.ProgrammaticName -ne "ControlType.$($c.role)") { continue }
           if ($e.Current.IsOffscreen -or $e.Current.BoundingRectangle.IsEmpty) { continue }
           return $e
-        } catch { }
+        } catch { [Console]::Error.WriteLine("element: $_") }
       }
-    } catch { }
+    } catch { [Console]::Error.WriteLine("find: $_") }
   }
 }
 function WaitFor($c) {

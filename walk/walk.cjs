@@ -6,7 +6,8 @@ const log = (...a) => { const s = a.join(' '); console.log(s); fs.appendFileSync
 let ps, buf, waiting;
 function startUi() {
   buf = ''; waiting = [];
-  const me = ps = spawn('powershell', ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'ui.ps1')], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const me = ps = spawn('powershell', ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'ui.ps1')], { stdio: ['pipe', 'pipe', 'pipe'] });
+  me.stderr.on('data', (d) => log('   ui error:', String(d).trim().slice(0, 300)));
   me.stdout.on('data', (d) => { if (me !== ps) return; buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); if (l.trim()) waiting.shift()?.(JSON.parse(l)); } });
 }
 startUi();
@@ -61,13 +62,14 @@ setTimeout(() => { log('OVERALL LIMIT'); process.exit(0); }, 9 * 60000);
     for (let i = 0; i < 90; i++) {
       await sleep(1000);
       const names = await ui('names', { win: '^Setup - |Setup$|^Select Setup' });
-      if (names && names !== last && !/Extracting|Installing\n/.test(names)) { last = names; await shot('setup'); }
+      if (names && names !== last && !/Extracting|Installing\n/.test(names)) { last = names; await shot('setup'); log('   names:', names.replace(/\n/g, ' ; ').slice(0, 700)); }
       if (await ui('has', { win: 'Setup', name: 'Finish', role: 'Button', wait: 0.1 })) { await shot('setup-finish'); await ui('click', { win: 'Setup', name: 'Finish' }); break; }
       for (const b of ['Install', 'Next', 'Next >', 'OK', 'Yes']) if (await ui('has', { win: 'Setup', name: b, role: 'Button', wait: 0.1 })) { await ui('click', { win: 'Setup', name: b, role: 'Button' }).catch(() => {}); break; }
     }
     await sleep(2000); await shot('after-setup');
     log('   installed:', fs.existsSync(PF + '\\Stikfix\\stikfix-host.exe'));
   });
+  if (!fs.existsSync(PF + '\\Stikfix\\stikfix-host.exe')) { log('NOT INSTALLED, stop'); process.exit(0); }
   await step('Restart the browser: is the extension there?', async () => {
     await openChrome('chrome://extensions'); await sleep(8000); await shot('extensions-page');
   });
