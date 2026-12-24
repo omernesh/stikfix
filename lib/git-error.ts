@@ -77,8 +77,20 @@ const FROM_HOST: Array<[prefix: string, addition: string]> = [
 
 const MAX_DETAILS = 2000;
 
-/** An address may carry a password: https://name:token@host/. */
-const withoutPasswords = (text: string) => text.replace(/(\w+:\/\/)[^\s/@]+@/g, '$1***@');
+/** An address may carry a password: https://name:password@host/… */
+const withoutPasswords = (text: string) =>
+  text
+    .replace(/(\w+:\/\/)[^\s/]+@/g, '$1***@')
+    // …or a token: https://host/a.git?private_token=…
+    .replace(/([?&;][\w-]*(?:token|key|passwd|password|secret|signature|sig|auth)=)[^\s&;'"]+/gi, '$1***');
+
+/** GitHub refuses a push with a secret in it and lists the files. Another branch would not help. */
+function secretFound(words: string): string | undefined {
+  if (!/GITHUB PUSH PROTECTION|push cannot contain secrets/i.test(words)) return undefined;
+  const files = [...new Set([...words.matchAll(/^(?:remote:)?\s*path:\s*(.+?)(?::\d+)?\s*$/gm)].map((found) => found[1]))];
+  const where = files.length === 0 ? 'your notes' : files.slice(0, 2).join(' and ') + (files.length > 2 ? ` and ${files.length - 2} more` : '');
+  return `GitHub found a secret, such as a password or a key, in ${where} and refused the push. Remove it from the file and from the commit, or allow it with the link under "Details".`;
+}
 
 export function explainSyncError(raw: string): SyncProblem {
   const words = withoutPasswords(raw).trim();
@@ -87,7 +99,7 @@ export function explainSyncError(raw: string): SyncProblem {
     const said = words.replace(/\.$/, '');
     return { text: `${said.charAt(0).toUpperCase()}${said.slice(1)}.${own[1] ? ` ${own[1]}.` : ''}` };
   }
-  const text = FROM_GIT.find(([pattern]) => pattern.test(words))?.[1];
+  const text = secretFound(words) ?? FROM_GIT.find(([pattern]) => pattern.test(words))?.[1];
   return {
     text: text ?? 'Git reported a problem that stikfix does not know. "Details" shows what git says.',
     // The end is what matters: a commit hook may print a lot before it fails.

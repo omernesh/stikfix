@@ -15,8 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Choosing a note in the list now also opens it.
 - Esc closes a note from any of its buttons, not only from the text. The focus then goes back to where you were.
-- **When git sync fails, stikfix says in one sentence what is wrong and what to do.** What git itself says is behind "Details". Passwords in git addresses are no longer shown.
 - Leftover test notes appear only once in the notes list: in the box that offers to delete them.
+- **When git sync fails, stikfix says in one sentence what is wrong and what to do.** What git itself says is behind "Details". When GitHub finds a secret in a note, it names the file. Passwords and tokens in addresses are hidden.
 
 ### Fixed
 - Sending a note again after its answer got lost no longer saves it twice, also when the host was restarted in between or the element's screenshot looks different now.

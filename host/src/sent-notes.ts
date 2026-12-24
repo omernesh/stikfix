@@ -21,11 +21,12 @@ const MAX_REMEMBERED = 100;
 /**
  * Identity of one send. It includes the content: text or a screenshot added or
  * replaced between two attempts must be written, never dropped as "already sent".
- * An element note's first screenshot is taken anew at every attempt, so it does not count.
+ * The screenshot that stikfix takes of an element is a new one at every attempt, so it does not
+ * count. Only that one has a rect: without it, the first one taken by hand is +1.
  */
 export function sendKey(notesDir: string, p: AnnotationPayload): string | null {
   if (typeof p.requestId !== 'string' || p.requestId === '') return null;
-  const byHand = (p.screenshots ?? []).filter((shot) => !(p.mode === 'element' && shot.kind === '+1'));
+  const byHand = (p.screenshots ?? []).filter((shot) => !(p.mode === 'element' && shot.kind === '+1' && shot.rect));
   return createHash('sha256').update(JSON.stringify([notesDir, p.requestId, p.comment, byHand])).digest('hex');
 }
 

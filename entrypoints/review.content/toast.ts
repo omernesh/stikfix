@@ -13,6 +13,10 @@
 
 import { say } from './focus.js';
 
+/** The popup shows more. */
+const MAX_DETAILS = 600;
+const shorten = (text: string) => (text.length > MAX_DETAILS ? `…${text.slice(-MAX_DETAILS)}` : text);
+
 /**
  * Show a toast notification inside the shadow-root container.
  *
@@ -56,7 +60,11 @@ export function showToast(container: HTMLElement, msg: string, isError: boolean,
     const summary = document.createElement('summary');
     summary.textContent = 'Details';
     const text = document.createElement('pre');
-    text.textContent = details;
+    // Scripts of the page can read what stands in our UI, and could open "Details" themselves.
+    // So git's words are put there only when the user does it, and taken out again.
+    summary.addEventListener('click', (e) => {
+      if (e.isTrusted) text.textContent = more.open ? '' : shorten(details);
+    });
     more.append(summary, text);
     msgSpan.append(more);
   }
