@@ -55,6 +55,7 @@ No cloud. No accounts. No sign-up. Everything stays on `127.0.0.1` — **your co
 
 1. Download the latest **`stikfix-setup-<version>.exe`** from the [latest release](https://github.com/omernesh/stikfix/releases/latest).
 2. Run it. It needs **administrator rights** — it writes a browser policy so the extension can install itself.
+   **Windows account without administrator rights:** the installer sets stikfix up for the administrator who approves it, not for you, and warns about that. Use the [developer path](#developer-path-macos-linux-or-from-source-on-windows) instead; it needs no administrator.
    **Smart App Control:** our programs are not signed, so Windows will probably block the installer and `stikfix-host.exe` on PCs where Smart App Control is on. On those PCs, use the [developer path](#developer-path-macos-linux-or-from-source-on-windows), which runs on Node.js instead. See [code signing](docs/code-signing.md) for details and options.
 3. Pick a setup type:
    - **Complete** — installs the host, force-installs the extension into every Chromium browser it finds (Chrome/Edge/Brave), sets the host to run on Windows login, and adds a desktop shortcut. Fully automatic — no terminal.

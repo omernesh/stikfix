@@ -5,6 +5,11 @@ All notable changes to **stikfix** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- The Windows installer now warns when another account approved it. It would set stikfix up for that account and not for yours ([#43](https://github.com/omernesh/stikfix/issues/43)).
+
 ## [1.8.0] - 2026-12-24
 
 ### Upgrading from 1.7.1 or older
