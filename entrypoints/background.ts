@@ -50,6 +50,7 @@ import { hostRoot, pickHostForFolder, samePath } from '../lib/host-match.js';
 import { describeErrorResponse, relayFetchWithRepair } from '../lib/relay.js';
 import type { RelayDeps } from '../lib/relay.js';
 import { createUpdateMonitor, isNewer } from '../lib/update-monitor.js';
+import { pruneDrafts, type DraftArea } from '../lib/drafts.js';
 import type { ConnectState } from '../lib/connect-help.js';
 // Explicit import (matches what WXT auto-import injects) so this module also
 // type-checks and runs under the plain-Node lib test pipeline (tsconfig.lib).
@@ -1443,6 +1444,7 @@ chrome.runtime.onMessage.addListener(
 chrome.runtime.onStartup.addListener(() => {
   autoConnectDiscovered().catch(console.error);
   updateMonitor.check().catch(console.error);
+  pruneDrafts(chrome.storage.local as DraftArea, Date.now()).catch(console.error);
 });
 
 chrome.runtime.onInstalled.addListener(({ reason }) => {
@@ -1559,15 +1561,14 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
     // the old page's notes. Tell it to re-scope to the new URL. Best-effort:
     // during a hard navigation the old CS may already be gone (sendMessage
     // rejects) and the 'complete' branch below re-injects a fresh one.
-    if (changeInfo.url) {
-      chrome.tabs
-        .sendMessage(tabId, { type: SFX_MSG.URL_CHANGED, tabId })
-        .catch(() => {
-          // No live receiver (CS not injected yet / mid-navigation) — ignore.
-        });
-    }
+    // The message also shows whether the review tools are still running there.
+    const alive = await chrome.tabs
+      .sendMessage(tabId, { type: SFX_MSG.URL_CHANGED, tabId })
+      .then(() => true, () => false);
 
-    if (changeInfo.status === 'complete') {
+    // An in-page URL change ends with 'complete' too. Injecting again would replace the
+    // running tools and close the note that is being written.
+    if (changeInfo.status === 'complete' && !alive) {
       try {
         await chrome.scripting.executeScript({
           target: { tabId },

@@ -19,6 +19,9 @@
  *  - sfx-* namespace (INVARIANT D)
  */
 
+import { DRAFT_KEPT, putCardAside } from './card.js';
+import { draftArea } from './draft-area.js';
+import { createDraftKeeper, draftKey, editToRestore, loadDraft } from '../../lib/drafts.js';
 import { SFX_LIST_ANNOTATIONS, SFX_EDIT_ANNOTATION, SFX_DELETE_ANNOTATION, SFX_GET_SCREENSHOT } from '../../lib/types.js';
 import { computePinPosition } from '../../lib/pin-position.js';
 import { mapSendOutcome } from '../../lib/error-toast.js';
@@ -301,6 +304,7 @@ export function openPinCard(
   showToastFn: (msg: string, isError: boolean) => void
 ): void {
   // Remove any existing pin card to enforce single-card contract
+  if (putCardAside()) showToastFn(DRAFT_KEPT, false);
   const existing = container.querySelector<HTMLElement>('#sfx-card');
   if (existing) {
     existing.remove();
@@ -479,6 +483,8 @@ export function openPinCard(
           }
           if (resp.ok) {
             showToastFn('Note deleted', false);
+            // Its number can be given to the next note.
+            void draftArea().remove(draftKey(data.url, data.serial)).catch(() => undefined);
             // Remove the pin for this serial from DOM
             _removePinBySerial(data.serial);
             card.remove();
@@ -504,6 +510,37 @@ export function openPinCard(
     textarea.setAttribute('placeholder', 'Type your note…');
     textarea.value = data.text;
     body.appendChild(textarea);
+
+    // Unsaved changes survive everything but Save and Discard, like a new note.
+    const key = draftKey(data.url, data.serial);
+    const base = data.text;
+    const keeper = createDraftKeeper(draftArea(), () => key, () => ({
+      text: textarea.value === base ? '' : textarea.value,
+      shots: [],
+      base,
+    }));
+    textarea.addEventListener('input', () => keeper.changed());
+    window.addEventListener('pagehide', () => keeper.flush());
+    void loadDraft(draftArea(), key).then((draft) => {
+      const what = editToRestore(draft, base);
+      if (!draft || what === 'none' || textarea.value !== base) return;
+      if (what === 'outdated') {
+        // Show it, but never let Save write it over a text it was not made for.
+        const label = document.createElement('p');
+        label.className = 'sfx-old-draft-label';
+        label.textContent = 'This note has changed since you edited it. Your unsaved text was:';
+        const old = document.createElement('textarea');
+        old.className = 'sfx-old-draft';
+        old.readOnly = true;
+        old.value = draft.text;
+        old.setAttribute('aria-label', 'Your earlier unsaved text');
+        body.append(label, old);
+        return;
+      }
+      textarea.value = draft.text;
+      textarea.dispatchEvent(new Event('input'));
+      showToastFn('Your unsaved changes are back.', false);
+    });
 
     // Replace footer with Save/Discard changes
     footer.replaceChildren();
@@ -542,6 +579,7 @@ export function openPinCard(
 
     // Discard changes → close card
     discardBtn.addEventListener('click', () => {
+      keeper.clear();
       card.remove();
       document.removeEventListener('keydown', onKeyDown);
     });
@@ -582,6 +620,7 @@ export function openPinCard(
           }
           if (resp.ok) {
             showToastFn('Note saved', false);
+            keeper.clear();
             // Update pin: dot → unread (red), update preview text, update data
             data.text = newText;
             data.status = 'unread';
