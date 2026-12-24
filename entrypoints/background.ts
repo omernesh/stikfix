@@ -40,6 +40,7 @@ import {
   sfxOriginMap,
   sfxPrefs,
   sfxRecent,
+  sfxKnowsNotes,
   loadStorageState,
   loadGitSync,
 } from '../lib/storage.js';
@@ -530,6 +531,7 @@ async function handleSendAnnotation(
     }
     const { file, serial, syncError } = body as { file?: unknown; serial?: unknown; syncError?: unknown };
     if (typeof file === 'string' && typeof serial === 'string') {
+      sfxKnowsNotes.setValue(true).catch(console.error);
       return { ok: true, file, serial, ...(typeof syncError === 'string' ? { syncError } : {}) };
     }
     return { ok: false, error: 'Malformed host response (missing file/serial)' };
@@ -1449,7 +1451,10 @@ chrome.runtime.onStartup.addListener(() => {
 
 chrome.runtime.onInstalled.addListener(({ reason }) => {
   autoConnectDiscovered().catch(console.error);
-  if (reason === 'update') reviveReviewTabs().catch(console.error);
+  if (reason === 'update') {
+    // Whoever updates knows stikfix, so no first-time hint.
+    sfxKnowsNotes.setValue(true).then(reviveReviewTabs).catch(console.error);
+  }
 });
 
 // ---------------------------------------------------------------------------
