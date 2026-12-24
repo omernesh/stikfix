@@ -17,7 +17,7 @@ import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 
-import { registerNativeHost, createLauncherFiles, registerStartup, unregisterStartup, teardownHost, DEFAULT_GECKO_ID } from '../host/src/bootstrap/register.js';
+import { registerNativeHost, createLauncherFiles, refreshStartup, registerStartup, unregisterStartup, teardownHost, DEFAULT_GECKO_ID } from '../host/src/bootstrap/register.js';
 import type { TargetBrowser } from '../host/src/bootstrap/register.js';
 import { STABLE_EXTENSION_ID, MANIFEST_PUBLIC_KEY } from '../host/src/extension-id.js';
 import { installExtension, removeExtension } from './extension-install.js';
@@ -101,16 +101,16 @@ function promptLineSync(): string {
 
 /**
  * Decide whether to register Windows startup autoload, honoring flags first,
- * then an interactive prompt (DEFAULT ON), then a non-TTY skip. Only meaningful
+ * then an interactive prompt (DEFAULT ON). Without either, nobody was asked. Only meaningful
  * on win32; callers already gate on platform for the actual registration.
  *
- * Returns true = register, false = skip.
+ * Returns true = register, false = remove, undefined = leave as it is.
  */
 function resolveStartupChoice(
   forceOn: boolean,
   forceOff: boolean,
   isTTY: boolean,
-): boolean {
+): boolean | undefined {
   if (forceOn) return true;
   if (forceOff) return false;
   if (isTTY) {
@@ -120,8 +120,7 @@ function resolveStartupChoice(
     if (answer === 'n' || answer === 'no') return false;
     return true;
   }
-  // Non-TTY, no flag: skip (can be enabled with --startup).
-  return false;
+  return undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -245,7 +244,8 @@ if (subcommand === 'init') {
   // Windows startup autoload (default ON) — register an HKCU Run entry that
   // launches the hidden VBS launcher (just written by createLauncherFiles) on
   // login. Flags: --startup (force on) / --no-startup (force off) skip the
-  // prompt. Interactive TTY prompts (default ON); non-TTY with no flag skips.
+  // prompt. Interactive TTY prompts (default ON); non-TTY with no flag keeps
+  // what is there.
   // Windows-only for now.
   // ---------------------------------------------------------------------------
 
@@ -255,10 +255,15 @@ if (subcommand === 'init') {
       values['no-startup'] === true,
       Boolean(process.stdin.isTTY),
     );
-    if (wantStartup) {
+    if (wantStartup !== false) {
       try {
-        registerStartup();
-        console.log('  Startup:      enabled — the host will start on Windows login.');
+        if (wantStartup) registerStartup();
+        const enabled = wantStartup || refreshStartup();
+        console.log(
+          enabled
+            ? '  Startup:      enabled — the host will start on Windows login.'
+            : '  Startup:      not enabled (enable with: npx --yes stikfix@latest init --root <dir> --startup).',
+        );
       } catch (err) {
         console.warn(
           '  [warn] Could not register Windows startup autoload (non-fatal): ' + String(err),
@@ -271,11 +276,7 @@ if (subcommand === 'init') {
       } catch {
         // Idempotent — ignore.
       }
-      const hint =
-        values['no-startup'] !== true && !process.stdin.isTTY
-          ? ' (enable later with: npx stikfix init --root <dir> --startup)'
-          : '';
-      console.log('  Startup:      not enabled' + hint + '.');
+      console.log('  Startup:      not enabled.');
     }
   } else if (values['startup'] === true) {
     // Honor the explicit flag with a clear note that it is Windows-only for now.
