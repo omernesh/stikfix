@@ -104,7 +104,7 @@ setTimeout(() => { log('OVERALL LIMIT'); process.exit(0); }, 9 * 60000);
   });
   await step('Note on an element', async () => {
     await sleep(3000); await p1.getByLabel('Pick an element').click(); await sleep(500);
-    await p1.locator('#buy').hover(); await sleep(400); await shot('picking'); const b = await p1.locator('#buy').boundingBox(); await p1.mouse.click(b.x + 20, b.y + 10); await sleep(1500);
+    await p1.locator('#buy').hover(); await sleep(400); await shot('picking'); const b = await p1.locator('#buy').boundingBox(); await p1.mouse.click(b.x + 20, b.y + 10); await sleep(1200); await p1.mouse.click(b.x + 20, b.y + 10); await sleep(1500);
     await p1.locator('#sfx-card-textarea').pressSequentially('Make this button green', { delay: 15 }); await shot('element-note');
     await p1.locator('#sfx-card-send').click(); await sleep(2500); await shot('element-saved'); log('   says:', await toasts(p1)); log('   files:', notesIn(DESK + '\\myapp'));
   });
@@ -124,7 +124,9 @@ setTimeout(() => { log('OVERALL LIMIT'); process.exit(0); }, 9 * 60000);
     await p1.locator('#sfx-card-send').click(); await sleep(6000); await shot('host-stopped-send'); log('   says:', await toasts(p1)); log('   card open:', await p1.locator('#sfx-card').count());
     log('   files:', notesIn(DESK + '\\myapp')); await openPopup(); await shot('host-stopped-popup');
     log('   popup:', (await ui('names', { win: 'Chrome' })).split('\n').filter((x) => /stikfix|host|project|Start/i.test(x)).slice(0, 15).join(' ; '));
-    await ui('keys', { keys: '{ESC}' });
+    await ui('click', { win: 'Chrome', name: 'myapp', role: 'Button' }).catch((e) => log('   no project button', e.message)); await sleep(9000); await shot('started-from-popup'); await ui('keys', { keys: '{ESC}' });
+    const s = p1.locator('#sfx-card-send'); if (await s.count()) { await s.click(); await sleep(5000); } await shot('sent-after-popup'); log('   says:', await toasts(p1)); log('   files:', notesIn(DESK + '\\myapp'));
+    execSync('taskkill /F /IM stikfix-host.exe'); await sleep(1500); await newNote(p1, 'Third thought'); await p1.locator('#sfx-card-send').click(); await sleep(5000); log('   says:', await toasts(p1));
   });
   await step('Start the host from the Start menu and send again', async () => {
     const lnk = execSync('dir /s /b "%ProgramData%\\Microsoft\\Windows\\Start Menu\\Programs\\Stikfix Host.lnk"').toString().trim().split('\r\n')[0]; log('   ', lnk);
