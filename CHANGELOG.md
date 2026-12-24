@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Sending a note again after its answer got lost no longer saves it twice, also when the host was restarted in between or the element's screenshot looks different now.
 - An unsent note comes back after a reload even when the app had changed the address and you typed nothing since.
+- Git sync leaves out unfinished files that an ended host left in the notes folder, and the host deletes them when it starts.
+- `init` keeps the port of a host that was started with `--port`.
 - Windows: a host is recognized when its folder is written in other upper and lower case.
 
 ## [1.9.0] - Unreleased

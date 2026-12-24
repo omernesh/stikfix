@@ -5,6 +5,8 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { once } from 'node:events';
+import { createServer, type AddressInfo } from 'node:net';
 import { describeRestart, hostKind, otherRoots, restartHost, stopCommand } from '../../bin/host-restart.js';
 import { isSameFolder } from '../src/probe.js';
 
@@ -58,7 +60,8 @@ describe('restartHost with real processes', () => {
     const root = process.argv[process.argv.indexOf('--root') + 1];
     const version = fs.readFileSync(path.join(__dirname, 'version'), 'utf8');
     const server = require('node:http').createServer((q, s) => s.end(JSON.stringify({ app: 'stikfix', version, root })));
-    server.listen(0, '127.0.0.1', () => {
+    const fixed = process.argv.indexOf('--port');
+    server.listen(fixed < 0 ? 0 : Number(process.argv[fixed + 1]), '127.0.0.1', () => {
       fs.writeFileSync(path.join(root, 'pid'), String(process.pid));
       fs.writeFileSync(path.join(root, '.stikfix-port'), String(server.address().port));
     });`;
@@ -118,6 +121,16 @@ describe('restartHost with real processes', () => {
     assert.equal(status.version, '1.9.0');
     const text = describeRestart(result, '1.9.0', 'x')!.join('\n');
     assert.ok(text.includes('1.8.0') && text.includes('1.9.0') && text.includes(port), text);
+  });
+
+  test('a host keeps the port that it was started with', async () => {
+    const free = createServer().listen(0, '127.0.0.1');
+    await once(free, 'listening');
+    const { port } = free.address() as AddressInfo;
+    free.close();
+    await once(free, 'close');
+    await start(program('1.8.0'), ['--port', String(port)]);
+    assert.deepEqual(await restart(), { kind: 'restarted', from: '1.8.0', port });
   });
 
   test('a stopped host that its parent has not collected yet counts as stopped', { skip: process.platform === 'win32' }, async () => {
