@@ -31,6 +31,7 @@ import {
   createLauncherFiles,
   buildLauncherVbs,
   registerStartup,
+  refreshStartup,
   getLauncherPaths,
   launcherDir,
   registerNativeHost,
@@ -1065,4 +1066,24 @@ describe('macOS and Linux: finding node, and Edge', { skip: process.platform ===
       assert.ok(!existsSync(edge));
     });
   }
+});
+
+describe('refreshStartup', () => {
+  const run = (exists: boolean) => {
+    const verbs: string[] = [];
+    const result = refreshStartup({
+      plat: 'win32',
+      home: tmpdir(),
+      execReg: (args) => {
+        verbs.push(args[0]);
+        if (args[0] === 'QUERY' && !exists) throw new Error('not found');
+      },
+    });
+    return { result, verbs };
+  };
+
+  test('updates an existing autostart entry and never adds or removes one', () => {
+    assert.deepEqual(run(true), { result: true, verbs: ['QUERY', 'ADD'] });
+    assert.deepEqual(run(false), { result: false, verbs: ['QUERY'] });
+  });
 });

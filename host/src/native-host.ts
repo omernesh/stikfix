@@ -38,7 +38,7 @@ interface StikFixConfig {
   name: string;
   notesDir: string;
   /**
-   * Absolute path to the runnable HTTP host bundle (dist/host/src/index.js),
+   * Absolute path to the runnable HTTP host bundle (dist/host/stikfix-host.cjs),
    * written by `npx stikfix init`. Read by START_HOST to spawn the detached
    * host. Optional for backward compatibility with older configs (fallback
    * resolves it relative to this native host's own location).
@@ -63,18 +63,13 @@ interface StikFixConfig {
 /**
  * Resolve the absolute path to the HTTP host entry bundle. Prefers the
  * `hostEntry` field written into config.json by `npx stikfix init`. If absent
- * (older config), falls back to resolving `src/index.js` relative to THIS
- * native host bundle's own directory — the shipped layout is
- * dist/host/stikfix-native.cjs alongside dist/host/src/index.js, so __dirname/src/index.js
- * is the co-located HTTP host entry.
+ * (older config), falls back to the host bundle next to this one.
  */
 function resolveHostEntry(cfg: StikFixConfig): string {
   if (typeof cfg.hostEntry === 'string' && cfg.hostEntry.length > 0) {
     return cfg.hostEntry;
   }
-  // Fallback: dist/host/stikfix-native.cjs → dist/host/src/index.js
-  // In the esbuild CJS bundle, __dirname is the bundle's directory.
-  return join(__dirname, 'src', 'index.js');
+  return join(__dirname, 'stikfix-host.cjs');
 }
 
 /**

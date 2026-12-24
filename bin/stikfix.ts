@@ -17,10 +17,11 @@ import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 
-import { registerNativeHost, createLauncherFiles, registerStartup, unregisterStartup, teardownHost, DEFAULT_GECKO_ID } from '../host/src/bootstrap/register.js';
+import { registerNativeHost, createLauncherFiles, refreshStartup, registerStartup, unregisterStartup, teardownHost, DEFAULT_GECKO_ID } from '../host/src/bootstrap/register.js';
 import type { TargetBrowser } from '../host/src/bootstrap/register.js';
 import { STABLE_EXTENSION_ID, MANIFEST_PUBLIC_KEY } from '../host/src/extension-id.js';
 import { installExtension, removeExtension } from './extension-install.js';
+import { hostDir, installHost, removeHost } from './host-install.js';
 import { installReviewNotesSkill, removeReviewNotesSkill } from './skill-install.js';
 // esbuild inlines this file's text via `--loader:.md=text` (build:host-bin);
 // tsc sees it as `string` through the ambient `*.md` module decl (bin/md-text.d.ts).
@@ -101,16 +102,16 @@ function promptLineSync(): string {
 
 /**
  * Decide whether to register Windows startup autoload, honoring flags first,
- * then an interactive prompt (DEFAULT ON), then a non-TTY skip. Only meaningful
+ * then an interactive prompt (DEFAULT ON). Without either, nobody was asked. Only meaningful
  * on win32; callers already gate on platform for the actual registration.
  *
- * Returns true = register, false = skip.
+ * Returns true = register, false = remove, undefined = leave as it is.
  */
 function resolveStartupChoice(
   forceOn: boolean,
   forceOff: boolean,
   isTTY: boolean,
-): boolean {
+): boolean | undefined {
   if (forceOn) return true;
   if (forceOff) return false;
   if (isTTY) {
@@ -120,8 +121,7 @@ function resolveStartupChoice(
     if (answer === 'n' || answer === 'no') return false;
     return true;
   }
-  // Non-TTY, no flag: skip (can be enabled with --startup).
-  return false;
+  return undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -173,10 +173,30 @@ if (subcommand === 'init') {
   const name = basename(root);
   const notesDir = join(root, 'notes');
 
-  // Resolve the HTTP host entry path (node dist/host/src/index.js) up front so
-  // it can be persisted into config.json for the native START_HOST handler.
-  // __dirname here is dist/host/ (esbuild CJS output directory).
-  const hostEntryPath = resolve(join(__dirname, 'src', 'index.js'));
+  // __dirname is dist/host/ of the package or the checkout.
+  const projectRoot = resolve(join(__dirname, '..', '..'));
+  // A source checkout runs its own build output, so that a rebuild is picked up.
+  const fromSource = existsSync(join(projectRoot, 'wxt.config.ts'));
+
+  // .lnk shortcuts need an .ico (a .png renders unreliably); .desktop files take the PNG.
+  let iconPath: string | undefined = join(
+    projectRoot, 'public', 'icon', process.platform === 'win32' ? 'stikfix.ico' : '128.png',
+  );
+  if (!existsSync(iconPath)) iconPath = undefined;
+
+  let hostEntryPath = fromSource ? join(__dirname, 'src', 'index.js') : join(__dirname, 'stikfix-host.cjs');
+  let hostBinPath = join(__dirname, 'stikfix-native.cjs');
+  if (!fromSource) {
+    try {
+      [hostEntryPath, hostBinPath, iconPath] = installHost(
+        homedir(),
+        [hostEntryPath, hostBinPath, ...(iconPath ? [iconPath] : [])],
+      );
+    } catch (err) {
+      console.error('stikfix init: could not copy the host to ' + hostDir(homedir()) + ': ' + String(err));
+      process.exit(1);
+    }
+  }
 
   // Write config file — read by native host at startup.
   // hostEntry + nodePath let the native START_HOST handler spawn a detached
@@ -185,24 +205,12 @@ if (subcommand === 'init') {
   const config = { root, name, notesDir, hostEntry: hostEntryPath, nodePath: process.execPath };
   writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2), { encoding: 'utf8', mode: 0o600 });
 
-  // Absolute path to the native host bundle — must be absolute (Pitfall 4)
-  // The native host bundle is produced by esbuild alongside this file.
-  // In esbuild CJS output, __dirname is the directory of the bundle file.
-  const hostBinPath = resolve(join(__dirname, 'stikfix-native.cjs'));
-
   try {
     registerNativeHost({ extensionId, hostBinPath, browser });
   } catch (err) {
     console.error('stikfix init: failed to register native host:', String(err));
     process.exit(1);
   }
-
-  // Find the launcher icon — resolve relative to the dist/host dir (go up two
-  // levels to the project / installed-package root). On Windows a .lnk
-  // IconLocation needs a real .ico (a .png renders unreliably as a shortcut
-  // icon), so prefer the multi-size stikfix.ico there; elsewhere the .desktop
-  // Icon= takes the 128px PNG.
-  const projectRoot = resolve(join(__dirname, '..', '..'));
 
   // Resolve the WXT output directory for the target browser. WXT can emit
   // firefox as MV2 or MV3 depending on config, so probe both names and fall back
@@ -215,19 +223,6 @@ if (subcommand === 'init') {
   const browserOutputDir = isFirefox
     ? (firefoxOutputCandidates.find((d) => existsSync(d)) ?? firefoxOutputCandidates[1])
     : chromeOutputDir;
-
-  const icoCandidates = [
-    join(projectRoot, 'public', 'icon', 'stikfix.ico'),
-    join(browserOutputDir, 'icon', 'stikfix.ico'),
-  ];
-  const pngCandidates = [
-    join(browserOutputDir, 'icon', '128.png'),
-    join(projectRoot, 'public', 'icon', '128.png'),
-    join(projectRoot, 'assets', 'icon', '128.png'),
-  ];
-  const iconCandidates =
-    process.platform === 'win32' ? [...icoCandidates, ...pngCandidates] : pngCandidates;
-  const iconPath = iconCandidates.find((p) => existsSync(p));
 
   const launcherResult = createLauncherFiles({
     hostEntryPath,
@@ -245,7 +240,8 @@ if (subcommand === 'init') {
   // Windows startup autoload (default ON) — register an HKCU Run entry that
   // launches the hidden VBS launcher (just written by createLauncherFiles) on
   // login. Flags: --startup (force on) / --no-startup (force off) skip the
-  // prompt. Interactive TTY prompts (default ON); non-TTY with no flag skips.
+  // prompt. Interactive TTY prompts (default ON); non-TTY with no flag keeps
+  // what is there.
   // Windows-only for now.
   // ---------------------------------------------------------------------------
 
@@ -255,10 +251,15 @@ if (subcommand === 'init') {
       values['no-startup'] === true,
       Boolean(process.stdin.isTTY),
     );
-    if (wantStartup) {
+    if (wantStartup !== false) {
       try {
-        registerStartup();
-        console.log('  Startup:      enabled — the host will start on Windows login.');
+        if (wantStartup) registerStartup();
+        const enabled = wantStartup || refreshStartup();
+        console.log(
+          enabled
+            ? '  Startup:      enabled — the host will start on Windows login.'
+            : '  Startup:      not enabled (enable with: npx --yes stikfix@latest init --root <dir> --startup).',
+        );
       } catch (err) {
         console.warn(
           '  [warn] Could not register Windows startup autoload (non-fatal): ' + String(err),
@@ -271,11 +272,7 @@ if (subcommand === 'init') {
       } catch {
         // Idempotent — ignore.
       }
-      const hint =
-        values['no-startup'] !== true && !process.stdin.isTTY
-          ? ' (enable later with: npx stikfix init --root <dir> --startup)'
-          : '';
-      console.log('  Startup:      not enabled' + hint + '.');
+      console.log('  Startup:      not enabled.');
     }
   } else if (values['startup'] === true) {
     // Honor the explicit flag with a clear note that it is Windows-only for now.
@@ -329,8 +326,6 @@ if (subcommand === 'init') {
   }
 
   console.log('');
-  // A source checkout loads its own build output, so that a rebuild is picked up.
-  const fromSource = existsSync(join(projectRoot, 'wxt.config.ts'));
   const extension =
     isFirefox || fromSource
       ? { ok: true as const, path: resolve(browserOutputDir) }
@@ -402,6 +397,11 @@ if (subcommand === 'init') {
   const skillRemoval = removeReviewNotesSkill(homedir());
 
   const extensionRemoval = removeExtension(homedir());
+  try {
+    removeHost(homedir());
+  } catch (err) {
+    console.error('stikfix uninstall: could not remove ' + hostDir(homedir()) + ':', String(err));
+  }
 
   console.log('stikfix: native host unregistered. If the host is still running, stop it.');
   console.log('  manifest removed');

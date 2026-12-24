@@ -16,6 +16,7 @@
  */
 
 import { SFX_MSG, SFX_SET_ROUTE, SFX_GET_TAB_ID, SFX_LIST_RECENT, SFX_START_HOST } from '../../lib/types.js';
+import type { ConnectState } from '../../lib/connect-help.js';
 import type { HostEntry, AnnotationPayload, RecentProject, MsgListRecentResponse } from '../../lib/types.js';
 import { basenameOf } from '../../lib/path-utils.js';
 import { enterPickMode, exitPickMode } from './picker.js';
@@ -469,13 +470,12 @@ function renderDropdown(
   // can look up the root to pass to SFX_START_HOST.
   const recentByValue = new Map<string, RecentProject>();
 
-  // Ask the SW (the owner of the registry) for the current host names. The SW
-  // refreshes discovery, reconciles, and returns the full list of known host
-  // names — the content script never reads chrome.storage directly (the SW owns
+  // Ask the SW (the owner of the registry) which projects are running and paired. Stopped
+  // ones come from the recent projects below — the content script never reads chrome.storage directly (the SW owns
   // all state, and the raw storage key may differ from WXT's typed wrapper).
   chrome.runtime.sendMessage(
     { type: SFX_MSG.REFRESH_HOSTS },
-    (refreshResp: { ok: boolean; count: number; hosts?: string[] } | undefined) => {
+    (refreshResp: { ok: boolean; connect?: ConnectState } | undefined) => {
       if (chrome.runtime.lastError || !refreshResp?.ok) {
         const errOpt = document.createElement('option');
         errOpt.value = '';
@@ -484,20 +484,22 @@ function renderDropdown(
         return;
       }
 
-      const liveNames = new Set(refreshResp.hosts ?? []);
+      const liveNames = new Set(refreshResp.connect?.connected ?? []);
 
-      if (liveNames.size === 0) {
-        const emptyOpt = document.createElement('option');
-        emptyOpt.value = '';
-        emptyOpt.textContent = 'No hosts found — start one first';
-        select.appendChild(emptyOpt);
-      } else {
-        for (const name of liveNames) {
-          const opt = document.createElement('option');
-          opt.value = name; // safe — host name is controlled by our app
-          opt.textContent = name; // textContent, not innerHTML
-          select.appendChild(opt);
-        }
+      for (const name of liveNames) {
+        const opt = document.createElement('option');
+        opt.value = name; // safe — host name is controlled by our app
+        opt.textContent = name; // textContent, not innerHTML
+        select.appendChild(opt);
+      }
+      const failed = refreshResp.connect?.failed;
+      if (failed || liveNames.size === 0) {
+        const noteOpt = document.createElement('option');
+        noteOpt.disabled = true;
+        noteOpt.textContent = failed
+          ? `${failed.name}  (running, but could not be paired)`
+          : 'No project is running';
+        select.appendChild(noteOpt);
       }
 
       // ── Feature 4: recent (stopped) projects ─────────────────────────────
