@@ -4,7 +4,7 @@
  * Responsibilities:
  *  - Query SFX_GET_ROUTE on mount; render routed label or one-time dropdown
  *  - Draggable via pointer events + viewport-clamped (EXT-11)
- *  - Stub Send: §9.1 free-note payload → SFX_SEND_ANNOTATION → inline confirm/error
+ *  - "Choose folder" while the site has none: SFX_PICK_FOLDER → routed label
  *  - Exit (×): unmounts UI + sends SFX_EXIT_REVIEW to SW
  *
  * Security invariants:
@@ -17,7 +17,7 @@
 
 import { SFX_MSG, SFX_SET_ROUTE, SFX_GET_TAB_ID, SFX_LIST_RECENT, SFX_START_HOST } from '../../lib/types.js';
 import type { ConnectState } from '../../lib/connect-help.js';
-import type { HostEntry, AnnotationPayload, RecentProject, MsgListRecentResponse } from '../../lib/types.js';
+import type { HostEntry, RecentProject, MsgListRecentResponse } from '../../lib/types.js';
 import { basenameOf } from '../../lib/path-utils.js';
 import { enterPickMode, exitPickMode } from './picker.js';
 import { sfxPrefs } from '../../lib/storage.js';
@@ -42,23 +42,6 @@ interface RouteErrResponse {
 
 type RouteResponse = RouteOkResponse | RouteErrResponse;
 
-interface AnnotationOkResponse {
-  ok: true;
-  file: string;
-  /** zero-padded string serial from the host (e.g. "0001") */
-  serial: string;
-}
-
-interface AnnotationErrResponse {
-  ok: false;
-  error?: string;
-  /** D-04: origin has no folder/host mapping — open the OS folder dialog */
-  reason?: 'needs-folder';
-  origin?: string;
-}
-
-type AnnotationResponse = AnnotationOkResponse | AnnotationErrResponse;
-
 /** SW response for SFX_PICK_FOLDER (background.handlePickFolder). */
 type PickFolderResponse =
   | { ok: true; folder: string }
@@ -80,6 +63,7 @@ type SetRouteResponse = SetRouteOkResponse | SetRouteErrResponse;
 // Cannot collide with a real host name (leading/trailing __ are forbidden by
 // the host registration logic in background.ts).
 const SFX_BROWSE_FOLDER = '__sfx_browse_folder__';
+
 
 // ---------------------------------------------------------------------------
 // Teardown registry — chip.ts exposes teardownChip(container) so index.ts
@@ -170,12 +154,12 @@ export function mountChip(
   feedback.style.display = 'none';
   chip.appendChild(feedback);
 
-  // Send button (stub relay proof)
-  const sendBtn = document.createElement('button');
-  sendBtn.className = 'sfx-chip-btn sfx-btn-send';
-  sendBtn.textContent = 'Send';
-  sendBtn.setAttribute('aria-label', 'Send stub annotation (relay proof)');
-  chip.appendChild(sendBtn);
+  // Shown only while the site has no folder, or while it is being changed.
+  const folderBtn = document.createElement('button');
+  folderBtn.className = 'sfx-chip-btn sfx-btn-folder';
+  folderBtn.textContent = 'Choose folder';
+  folderBtn.hidden = true;
+  chip.appendChild(folderBtn);
 
   // Picker button — 🎯 element pick mode toggle (ELEM-01 / UI-SPEC §1)
   const pickerBtn = document.createElement('button');
@@ -299,11 +283,10 @@ export function mountChip(
 
         if (resp.ok) {
           // Mapped — show routed label + wire D-09 re-map affordance
-          renderRoutedLabel(label, dot, resp.host, chip, feedback, sendBtn, tabId, origin, showFeedback, resolveAndRender);
-          wireSendButton(sendBtn, feedback, tabId, resp.host, showFeedback, resolveAndRender);
+          renderRoutedLabel(label, dot, resp.host, chip, feedback, folderBtn, tabId, origin, showFeedback, resolveAndRender);
         } else if (resp.reason === 'unmapped') {
           // Step 4 — one-time dropdown (EXT-07/EXT-08)
-          renderDropdown(chip, label, dot, feedback, sendBtn, tabId, origin, showFeedback, resolveAndRender);
+          renderDropdown(chip, label, dot, feedback, folderBtn, tabId, origin, showFeedback, resolveAndRender);
         } else {
           label.textContent = resp.error ?? 'Route error';
           dot.classList.add('sfx-dot-error');
@@ -389,7 +372,7 @@ function renderRoutedLabel(
   host: HostEntry,
   chip: HTMLDivElement,
   feedback: HTMLSpanElement,
-  sendBtn: HTMLButtonElement,
+  folderBtn: HTMLButtonElement,
   tabId: number,
   origin: string,
   showFeedbackFn: (el: HTMLSpanElement, msg: string, isError: boolean) => void,
@@ -402,6 +385,7 @@ function renderRoutedLabel(
   // reading to the user as "nothing changed after I picked a folder."
   const staleSelect = chip.querySelector('.sfx-chip-dropdown');
   if (staleSelect) staleSelect.remove();
+  folderBtn.hidden = true;
 
   // textContent only — no innerHTML (Pattern 9)
   label.textContent = `→ ${host.displayName ?? host.name} · ${host.notesDir}`;
@@ -410,7 +394,7 @@ function renderRoutedLabel(
   // D-09: .onclick = assignment (idempotent — prevents stacking on re-renders)
   // Pass host.name so the dropdown pre-selects the current host (Feature 5b).
   label.onclick = () => {
-    renderDropdown(chip, label, dot, feedback, sendBtn, tabId, origin, showFeedbackFn, onRouteMaybeChanged, host.name);
+    renderDropdown(chip, label, dot, feedback, folderBtn, tabId, origin, showFeedbackFn, onRouteMaybeChanged, host.name);
   };
   // UI-SPEC §4: cursor + tooltip signal clickability
   label.style.cursor = 'pointer';
@@ -430,17 +414,24 @@ function renderDropdown(
   label: HTMLSpanElement,
   dot: HTMLSpanElement,
   feedback: HTMLSpanElement,
-  sendBtn: HTMLButtonElement,
+  folderBtn: HTMLButtonElement,
   tabId: number,
   origin: string,
   showFeedbackFn: (el: HTMLSpanElement, msg: string, isError: boolean) => void,
   onRouteMaybeChanged?: () => void,
   currentHostName?: string
 ): void {
-  // Update label to explain what's needed. D-04: Send is ALSO live here — the
-  // first Send on an unmapped origin opens the OS folder dialog (needs-folder),
-  // while the dropdown remains the alternative (route to an existing host).
-  label.textContent = 'Pick project / Send to choose a folder:';
+  // Update label to explain what's needed: "Choose folder" opens the OS folder dialog, and
+  // the dropdown routes to a known project. The first note's Send asks for a folder as well.
+  const title = currentHostName ? 'Change folder' : 'No folder yet';
+  label.textContent = title;
+  label.classList.remove('sfx-label-routed');
+  label.onclick = null;
+  label.style.cursor = '';
+  label.title = '';
+
+  // A second click on the label, or a new address in a web app, renders this again.
+  chip.querySelector('.sfx-chip-dropdown')?.remove();
 
   // Create the select dropdown
   const select = document.createElement('select');
@@ -455,16 +446,16 @@ function renderDropdown(
   browseOpt.textContent = '📁 Browse folder…'; // textContent, not innerHTML (Pattern 9)
   select.appendChild(browseOpt);
 
-  // Default placeholder — selected so the chip shows "— select project —" at
+  // Default placeholder — selected so the chip shows "or pick a project" at
   // rest while "Browse folder…" is still the first item in the opened list.
   const defaultOpt = document.createElement('option');
   defaultOpt.value = '';
-  defaultOpt.textContent = '— select project —';
+  defaultOpt.textContent = 'or pick a project';
   defaultOpt.selected = true;
   select.appendChild(defaultOpt);
 
   // Insert the select immediately; populate after the SW responds.
-  chip.insertBefore(select, sendBtn);
+  folderBtn.after(select);
 
   // Track stopped recent projects by their sentinel value so the change handler
   // can look up the root to pass to SFX_START_HOST.
@@ -553,48 +544,50 @@ function renderDropdown(
     }
   );
 
+  /** Open the OS folder dialog and send this site's notes to the chosen folder. */
+  function pickFolder(): void {
+    try {
+      chrome.runtime.sendMessage(
+        { type: SFX_MSG.PICK_FOLDER, tabId },
+        (pick: PickFolderResponse | undefined) => {
+          if (chrome.runtime.lastError || !pick) {
+            // REL-01: never silent — surface the dialog/SW failure
+            showFeedbackFn(feedback, 'No folder chosen.', true);
+            return;
+          }
+          if (pick.ok) {
+            // Folder chosen — confirm, remove dropdown, and immediately render
+            // the routed label so the chip shows the project name (Feature 5a).
+            showFeedbackFn(feedback, `Saving notes to ${pick.folder}`, false);
+            if (select.parentElement) select.parentElement.removeChild(select);
+            // Derive a display name from the chosen folder path (last segment).
+            const projName = basenameOf(pick.folder) || pick.folder;
+            renderRoutedLabel(
+              label, dot,
+              { name: projName, port: 0, origins: [], notesDir: pick.folder, token: null },
+              chip, feedback, folderBtn, tabId, origin, showFeedbackFn, onRouteMaybeChanged
+            );
+            onRouteMaybeChanged?.();
+          } else if (pick.cancelled) {
+            // User cancelled the OS dialog — say so (REL-01).
+            showFeedbackFn(feedback, 'No folder chosen.', true);
+          } else {
+            // Real host/native error (REL-01).
+            showFeedbackFn(feedback, pick.error || 'Folder picker failed.', true);
+          }
+        }
+      );
+    } catch (e) {
+      showFeedbackFn(feedback, 'Extension error: ' + (e instanceof Error ? e.message : String(e)), true);
+    }
+  }
+
   // Handle selection
   select.addEventListener('change', () => {
-    // ── Browse folder… sentinel ───────────────────────────────────────────────
-    // The user picked the "📁 Browse folder…" item — open the OS folder dialog
-    // directly from the dropdown (mirrors wireSendButton's needs-folder flow).
     if (select.value === SFX_BROWSE_FOLDER) {
       // Reset to placeholder so the item can be re-triggered after cancellation
       select.value = '';
-      try {
-        chrome.runtime.sendMessage(
-          { type: SFX_MSG.PICK_FOLDER, tabId },
-          (pick: PickFolderResponse | undefined) => {
-            if (chrome.runtime.lastError || !pick) {
-              // REL-01: never silent — surface the dialog/SW failure
-              showFeedbackFn(feedback, 'No folder chosen — note not saved. Drop again to pick one.', true);
-              return;
-            }
-            if (pick.ok) {
-              // Folder chosen — confirm, remove dropdown, and immediately render
-              // the routed label so the chip shows the project name (Feature 5a).
-              showFeedbackFn(feedback, `Saving notes to ${pick.folder}`, false);
-              if (select.parentElement) select.parentElement.removeChild(select);
-              // Derive a display name from the chosen folder path (last segment).
-              const projName = basenameOf(pick.folder) || pick.folder;
-              renderRoutedLabel(
-                label, dot,
-                { name: projName, port: 0, origins: [], notesDir: pick.folder, token: null },
-                chip, feedback, sendBtn, tabId, origin, showFeedbackFn, onRouteMaybeChanged
-              );
-              onRouteMaybeChanged?.();
-            } else if (pick.cancelled) {
-              // User cancelled the OS dialog — visible toast, no silent drop (REL-01).
-              showFeedbackFn(feedback, 'No folder chosen — note not saved. Drop again to pick one.', true);
-            } else {
-              // Real host/native error (REL-01).
-              showFeedbackFn(feedback, pick.error || 'Folder picker failed.', true);
-            }
-          }
-        );
-      } catch (e) {
-        showFeedbackFn(feedback, 'Extension error: ' + (e instanceof Error ? e.message : String(e)), true);
-      }
+      pickFolder();
       return; // do NOT fall through to host-routing logic
     }
     // ─────────────────────────────────────────────────────────────────────────
@@ -619,13 +612,13 @@ function renderDropdown(
                 'SW error: ' + (chrome.runtime.lastError?.message ?? 'no response'),
                 true
               );
-              label.textContent = 'Pick project / Send to choose a folder:';
+              label.textContent = title;
               select.disabled = false;
               return;
             }
             if (!startResp.ok || !startResp.name) {
               showFeedbackFn(feedback, startResp.error ?? 'Failed to start host', true);
-              label.textContent = 'Pick project / Send to choose a folder:';
+              label.textContent = title;
               select.disabled = false;
               return;
             }
@@ -641,7 +634,7 @@ function renderDropdown(
                     `Set route failed: ${routeResp && !routeResp.ok ? routeResp.error : 'unknown'}`,
                     true
                   );
-                  label.textContent = 'Pick project / Send to choose a folder:';
+                  label.textContent = title;
                   select.disabled = false;
                   return;
                 }
@@ -650,16 +643,15 @@ function renderDropdown(
                 if (select.parentElement) select.parentElement.removeChild(select);
                 renderRoutedLabel(
                   label, dot, routeResp.host,
-                  chip, feedback, sendBtn, tabId, origin, showFeedbackFn, onRouteMaybeChanged
+                  chip, feedback, folderBtn, tabId, origin, showFeedbackFn, onRouteMaybeChanged
                 );
-                wireSendButton(sendBtn, feedback, tabId, routeResp.host, showFeedbackFn, onRouteMaybeChanged);
               }
             );
           }
         );
       } catch (e) {
         showFeedbackFn(feedback, 'Extension error: ' + (e instanceof Error ? e.message : String(e)), true);
-        label.textContent = 'Pick project / Send to choose a folder:';
+        label.textContent = title;
         select.disabled = false;
       }
       return; // do NOT fall through to live-host logic
@@ -685,148 +677,15 @@ function renderDropdown(
         }
 
         // Render the mapped label + wire D-09 re-map affordance
-        renderRoutedLabel(label, dot, resp.host, chip, feedback, sendBtn, tabId, origin, showFeedbackFn, onRouteMaybeChanged);
-
-        // Wire the Send button now that we have a host
-        wireSendButton(sendBtn, feedback, tabId, resp.host, showFeedbackFn, onRouteMaybeChanged);
+        renderRoutedLabel(label, dot, resp.host, chip, feedback, folderBtn, tabId, origin, showFeedbackFn, onRouteMaybeChanged);
       }
     );
   });
 
-  // D-04: keep Send LIVE while unmapped. wireSendButton ignores the host arg
-  // (the SW resolves routing from the origin), so a click drives SEND_ANNOTATION
-  // → needs-folder → OS folder dialog → auto-retry. A cancelled dialog surfaces
-  // a visible toast (REL-01). The dropdown above stays available for the
-  // existing origin→host path.
-  wireSendButton(
-    sendBtn,
-    feedback,
-    tabId,
-    { name: '', port: 0, origins: [], notesDir: '', token: null },
-    showFeedbackFn,
-    onRouteMaybeChanged
-  );
-  sendBtn.setAttribute('title', 'Send to choose a folder for this site');
+  folderBtn.onclick = pickFolder; // assignment: this runs again on every re-render
+  folderBtn.hidden = false;
 
   void origin; // consumed via closure (tabId/origin used in SET_ROUTE above)
-}
-
-// ---------------------------------------------------------------------------
-// Send button
-// ---------------------------------------------------------------------------
-
-/**
- * Wire the stub Send button to the SFX_SEND_ANNOTATION relay.
- * Builds a minimal valid §9.1 free-note payload (Pattern 10 / D-09).
- * Shows inline "sent ✓ <file>" (~1.5s) or inline error — NEVER silent (REL-01).
- */
-function wireSendButton(
-  sendBtn: HTMLButtonElement,
-  feedback: HTMLSpanElement,
-  tabId: number,
-  _host: HostEntry,
-  showFeedbackFn: (el: HTMLSpanElement, msg: string, isError: boolean) => void,
-  onRouteMaybeChanged?: () => void
-): void {
-  sendBtn.disabled = false;
-  sendBtn.removeAttribute('title');
-
-  /**
-   * Send the annotation once. `allowRetry` gates the single D-04 auto-retry:
-   * the FIRST send passes true; the retry (after a folder pick) passes false so
-   * a still-unmapped origin cannot loop the dialog forever.
-   *
-   * REL-01: every terminal path surfaces a visible toast — a note is NEVER
-   * silently dropped (the cancel path included).
-   */
-  function sendOnce(payload: AnnotationPayload, allowRetry: boolean): void {
-    sendBtn.disabled = true;
-
-    // REL-01: sendMessage can throw synchronously if the extension is disabled mid-flight — never silent
-    try {
-      chrome.runtime.sendMessage(
-        { type: SFX_MSG.SEND_ANNOTATION, tabId, payload },
-        (resp: AnnotationResponse | undefined) => {
-          // WR-02: guard resp against undefined
-          if (chrome.runtime.lastError || !resp) {
-            sendBtn.disabled = false;
-            showFeedbackFn(feedback, 'SW error: ' + (chrome.runtime.lastError?.message ?? 'no response'), true);
-            return;
-          }
-          if (resp.ok) {
-            sendBtn.disabled = false;
-            showFeedbackFn(feedback, `sent ✓ ${resp.file}`, false);
-            // D-04: a Send from the dropdown/needs-folder state may have just
-            // established a folder mapping — re-resolve the route so the chip
-            // self-updates from dropdown → "→ name · <folder>" label.
-            onRouteMaybeChanged?.();
-            return;
-          }
-          // D-04: origin has no mapping — open the OS folder dialog, then retry once.
-          if (resp.reason === 'needs-folder' && allowRetry) {
-            showFeedbackFn(feedback, 'Choose a folder for this site…', false);
-            try {
-              chrome.runtime.sendMessage(
-                { type: SFX_MSG.PICK_FOLDER, tabId },
-                (pick: PickFolderResponse | undefined) => {
-                  if (chrome.runtime.lastError || !pick) {
-                    sendBtn.disabled = false;
-                    // REL-01: never silent — surface the dialog/SW failure
-                    showFeedbackFn(feedback, 'No folder chosen — note not saved. Drop again to pick one.', true);
-                    return;
-                  }
-                  if (pick.ok) {
-                    // Brief confirmation, then auto-retry the SAME payload ONCE.
-                    showFeedbackFn(feedback, `Saving notes to ${pick.folder}`, false);
-                    sendOnce(payload, false);
-                  } else if (pick.cancelled) {
-                    // User cancelled / invalid pick — visible toast, no silent drop (REL-01).
-                    sendBtn.disabled = false;
-                    showFeedbackFn(feedback, 'No folder chosen — note not saved. Drop again to pick one.', true);
-                  } else {
-                    // Real host/native error — surface it (host not running, etc.) (REL-01).
-                    sendBtn.disabled = false;
-                    showFeedbackFn(feedback, pick.error || 'Folder picker failed — note not saved.', true);
-                  }
-                }
-              );
-            } catch (e) {
-              sendBtn.disabled = false;
-              showFeedbackFn(feedback, 'Extension error: ' + (e instanceof Error ? e.message : String(e)), true);
-            }
-            return;
-          }
-          // Any other error (or retry exhausted) — show it inline (REL-01).
-          sendBtn.disabled = false;
-          showFeedbackFn(feedback, resp.error ?? 'Send failed', true);
-        }
-      );
-    } catch (e) {
-      sendBtn.disabled = false;
-      showFeedbackFn(feedback, 'Extension error: ' + (e instanceof Error ? e.message : String(e)), true);
-    }
-  }
-
-  // .onclick = assignment (idempotent — prevents listener stacking on D-09 re-map; CR-01)
-  sendBtn.onclick = () => {
-    // §9.1 minimal valid free-note payload (D-09)
-    const payload: AnnotationPayload = {
-      mode: 'free',
-      comment: 'stikfix relay proof',
-      page: {
-        url: window.location.href,
-        title: document.title,
-      },
-      viewport: {
-        width: window.innerWidth,
-        height: window.innerHeight,
-        devicePixelRatio: window.devicePixelRatio,
-      },
-      screenshots: [],
-    };
-
-    sendOnce(payload, true);
-  };
 }
 
 // ---------------------------------------------------------------------------
