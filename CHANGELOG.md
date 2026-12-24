@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An element note can be sent without its screenshot when the browser refuses to take one ([#41](https://github.com/omernesh/stikfix/issues/41)).
 - After sending, the page says "Saved as note 0001 in myapp" instead of a broken path. The first note in a folder also says how to go on ([#56](https://github.com/omernesh/stikfix/issues/56)).
 - Every button on the page explains itself when you point at it, the toolbar shows the project's name instead of a cut-off path, and a first-time hint says where to start ([#57](https://github.com/omernesh/stikfix/issues/57)).
+- After the first installation, a page explains the first steps. The popup says in plain words when stikfix cannot work on a page, when a site has no folder yet, and when the host is not running ([#58](https://github.com/omernesh/stikfix/issues/58)).
 - Clicking a pin while writing a note no longer disables the + button.
 - A note you are writing stays open when a web app changes the address without reloading the page.
 ### Added

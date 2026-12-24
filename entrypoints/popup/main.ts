@@ -22,6 +22,7 @@ import { sfxPrefs, loadGitSync } from '../../lib/storage.js';
 import { gitSyncEnabled, withGitSync } from '../../lib/git-sync-prefs.js';
 import { hostRoot } from '../../lib/host-match.js';
 import { connectHelp, startFailedHelp, type ConnectHelp, type ConnectState } from '../../lib/connect-help.js';
+import { enterReviewError, pageProblem } from '../../lib/page-help.js';
 
 // ---------------------------------------------------------------------------
 // DOM references
@@ -303,54 +304,43 @@ async function doQuickConnect(
 // Routing line
 // ---------------------------------------------------------------------------
 
+const NO_FOLDER = 'This site has no project folder yet. stikfix asks for one with your first note.';
+
 async function renderRoutingLine(): Promise<void> {
-  routingLineEl.textContent = 'checking route…';
+  routingLineEl.textContent = 'Checking this page…';
+  routingLineEl.title = '';
+  const project = await findRoute();
+  await setActiveProject(project);
+}
 
-  let tabs: chrome.tabs.Tab[];
+/** Say where notes from the active tab go; null when nowhere yet. */
+async function findRoute(): Promise<ActiveProject | null> {
+  let tab: chrome.tabs.Tab | undefined;
   try {
-    tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+    [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   } catch {
-    routingLineEl.textContent = 'unmapped — pick on page';
-    await setActiveProject(null);
-    return;
+    routingLineEl.textContent = 'stikfix could not read the current tab.';
+    return null;
   }
 
-  const tab = tabs[0];
-  if (!tab?.id || !tab.url) {
-    routingLineEl.textContent = 'unmapped — pick on page';
-    await setActiveProject(null);
-    return;
+  const problem = pageProblem(tab?.url);
+  if (problem) reviewBtn.disabled = true;
+  if (problem || !tab?.id || !tab.url) {
+    routingLineEl.textContent = problem;
+    return null;
   }
 
-  let origin: string;
-  try {
-    origin = new URL(tab.url).origin;
-  } catch {
-    routingLineEl.textContent = 'unmapped — pick on page';
-    await setActiveProject(null);
-    return;
+  const resp = await chrome.runtime
+    .sendMessage({ type: SFX_MSG.GET_ROUTE, tabId: tab.id, origin: new URL(tab.url).origin })
+    .catch(() => null);
+  if (!resp?.ok || !resp.host) {
+    routingLineEl.textContent = NO_FOLDER;
+    return null;
   }
-
-  try {
-    const resp = await chrome.runtime.sendMessage({
-      type: SFX_MSG.GET_ROUTE,
-      tabId: tab.id,
-      origin,
-    });
-
-    if (resp && resp.ok && resp.host) {
-      const host = resp.host as HostEntry;
-      routingLineEl.textContent =
-        '→ ' + (host.displayName ?? host.name) + ' · ' + host.notesDir;
-      await setActiveProject({ tabId: tab.id, folder: hostRoot(host) });
-    } else {
-      routingLineEl.textContent = 'unmapped — pick on page';
-      await setActiveProject(null);
-    }
-  } catch {
-    routingLineEl.textContent = 'unmapped — pick on page';
-    await setActiveProject(null);
-  }
+  const host = resp.host as HostEntry;
+  routingLineEl.textContent = `Notes from this site go to ${host.displayName ?? host.name}.`;
+  routingLineEl.title = host.notesDir;
+  return { tabId: tab.id, folder: hostRoot(host) };
 }
 
 // ---------------------------------------------------------------------------
@@ -650,7 +640,7 @@ reviewBtn.addEventListener('click', async () => {
 
   if (!granted) {
     setReviewBtnGrant();
-    showToggleError('Page access is required to enter Review Mode.');
+    showToggleError('stikfix can only show notes on a page if you allow it. Click the button again and choose Allow.');
     reviewBtn.disabled = false;
     return;
   }
@@ -695,7 +685,7 @@ reviewBtn.addEventListener('click', async () => {
   }
 
   if (!resp || !resp.ok) {
-    showToggleError(resp?.error ?? 'Could not enter Review Mode.');
+    showToggleError(enterReviewError(resp?.error ?? 'Could not enter Review Mode.', tab.url));
     reviewBtn.disabled = false;
     return;
   }
