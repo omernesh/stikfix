@@ -28,6 +28,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Large projects are faster ([#45](https://github.com/omernesh/stikfix/issues/45)).** The host no longer reads every note again every four seconds, only those that changed.
 - The Windows installer now warns when another account approved it. It would set stikfix up for that account and not for yours ([#43](https://github.com/omernesh/stikfix/issues/43)).
 - The Windows installer ends with what to do when the browser refuses the extension, which is normal on home PCs. The guide says so too ([#42](https://github.com/omernesh/stikfix/issues/42)).
+## [1.9.0] - Unreleased
+
+### Updating
+- **Windows installer:** click the update in the tray icon. The extension follows by itself.
+- **`npx`:** run `npx --yes stikfix@latest init`, then restart the host. A folder is no longer needed.
+- **From 1.7.1 or older:** also read "Upgrading" under 1.8.0 below. The extension got a new ID there.
+
+### Added
+- **The extension follows a host update right away.** When the host is newer than the extension, the extension updates itself as soon as no note is open, instead of at the next hourly check. If that doesn't work, the popup says so and what to do.
+- After the first installation, a page explains the first steps. The popup says in plain words when stikfix cannot work on a page, when a site has no folder yet, and when the host is not running ([#58](https://github.com/omernesh/stikfix/issues/58)).
+- Every button on the page explains itself when you point at it, the toolbar shows the project's name instead of a cut-off path, and a first-time hint says where to start ([#57](https://github.com/omernesh/stikfix/issues/57)).
+
+### Changed
+- **`npx stikfix init` no longer needs a project folder.** Run it once, from anywhere, and it covers all your projects. Without `--root` it keeps the default folder you already have, or uses `stikfix-notes` in your home folder (in Documents on Windows). Before, it used the folder you ran it in.
+- **Large projects are faster ([#45](https://github.com/omernesh/stikfix/issues/45)).** The host no longer reads every note again every four seconds, only those that changed.
+
+### Fixed
+- **The blue "Send" button in the toolbar no longer saves a junk note ([#55](https://github.com/omernesh/stikfix/issues/55)).** It was a leftover from development and saved "stikfix relay proof", which agents then worked on. It is now "Choose folder", shown only while a site has none. The notes panel lists such notes and deletes them if you want.
+- **An unsent note is no longer lost ([#37](https://github.com/omernesh/stikfix/issues/37)).** Its text, screenshots and element come back after a reload, a click on a link, Esc, a click on another note, or closing the review tools. Only Send and Cancel end a note. Unsaved changes to an existing note are kept too. Very large screenshots are not kept, and nothing is kept from private windows.
+- **A note you are writing stays open when a web app changes the address** without reloading the page.
+- **A full disk or a crash no longer destroys the note you are editing ([#38](https://github.com/omernesh/stikfix/issues/38)).** The old note stays until the new text is completely on the disk. A new note that cannot be saved leaves no broken files behind.
+- **Saving an edit no longer overwrites a change made elsewhere ([#39](https://github.com/omernesh/stikfix/issues/39)).** When an agent, another computer or another tab changed the note in the meantime, stikfix shows both texts and asks you to save again.
+- One note that cannot be read, for example while OneDrive is not running, no longer hides all the others. stikfix shows the rest and says that one is missing ([#40](https://github.com/omernesh/stikfix/issues/40)).
+- An element note can be sent without its screenshot when the browser refuses to take one ([#41](https://github.com/omernesh/stikfix/issues/41)).
+- The Windows installer ends with what to do when the browser refuses the extension, which is normal on home PCs. The guide says so too ([#42](https://github.com/omernesh/stikfix/issues/42)).
+- The Windows installer now warns when another account approved it. It would set stikfix up for that account and not for yours ([#43](https://github.com/omernesh/stikfix/issues/43)).
+- After sending, the page says "Saved as note 0001 in myapp" instead of a broken path. The first note in a folder also says how to go on ([#56](https://github.com/omernesh/stikfix/issues/56)).
+- Clicking a pin while writing a note no longer disables the + button.
 
 ## [1.8.0] - 2026-12-24
 
