@@ -268,11 +268,13 @@ async function handleListAnnotations(
 ): Promise<void> {
   const params = queryOf(req);
   const notesDir = resolveNotesDir(cfg, params.get('targetDir') ?? undefined);
+  let unreadable = 0;
   const pins = listAnnotations(notesDir, params.get('url') ?? '', {
     allUrls: params.get('scope') === 'all',
     includeDone: params.get('done') === '1',
+    onUnreadable: () => unreadable++,
   });
-  sendJson(res, 200, { ok: true, pins });
+  sendJson(res, 200, { ok: true, pins, ...(unreadable > 0 ? { unreadable } : {}) });
 }
 
 /**

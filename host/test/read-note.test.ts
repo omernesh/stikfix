@@ -16,7 +16,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse as yamlParse } from 'yaml';
@@ -335,6 +335,16 @@ describe('notes edited by hand or by an agent', () => {
     writeFileSync(join(dir, '0002-20260603-100000.md'), '---\n\n---\nempty\n');
     writeFixture(dir, '0003-20260603-100000.md', FM, 'good');
     assert.deepStrictEqual(listAnnotations(dir, 'https://example.com/').map((p) => p.serial), ['0003']);
+  });
+
+  test('one note that cannot be read is reported and does not hide the others (#40)', () => {
+    mkdirSync(join(dir, '0001-20260603-100000.md')); // reading a folder fails on every system
+    writeFixture(dir, '0002-20260603-100000.md', FM, 'good');
+    const unreadable: string[] = [];
+    const pins = listAnnotations(dir, 'https://example.com/', { onUnreadable: (file) => unreadable.push(file) });
+    assert.deepStrictEqual(pins.map((p) => p.serial), ['0002']);
+    assert.deepStrictEqual(unreadable, ['0001-20260603-100000.md']);
+    assert.strictEqual(listAnnotations(dir, 'https://example.com/').length, 1);
   });
 
   test('CRLF notes are listed and editable', async () => {

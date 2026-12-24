@@ -64,6 +64,9 @@ let _container: HTMLElement | null = null;
 // never append pins from a superseded fetch on top of the current ones.
 let _mountToken = 0;
 
+/** How many notes the host could not read at the last look. */
+let _unreadable = 0;
+
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
@@ -97,17 +100,17 @@ export async function mountPins(
   // chrome.runtime.lastError fires or no response is returned before the SW wakes).
   // A genuine ok:true result (even pins:[]) is never retried.
   const RETRY_DELAYS = [250, 600, 1200]; // ms — short backoff for SW wake-up race
-  let resp: { ok: boolean; pins?: PinDescriptor[]; error?: string } = { ok: false, error: 'not started' };
+  let resp: { ok: boolean; pins?: PinDescriptor[]; unreadable?: number; error?: string } = { ok: false, error: 'not started' };
   for (let attempt = 0; attempt <= RETRY_DELAYS.length; attempt++) {
     if (attempt > 0) {
       // Back off before retry
       await new Promise<void>(r => setTimeout(r, RETRY_DELAYS[attempt - 1]));
     }
-    const r = await new Promise<{ ok: boolean; pins?: PinDescriptor[]; error?: string }>(
+    const r = await new Promise<{ ok: boolean; pins?: PinDescriptor[]; unreadable?: number; error?: string }>(
       (resolve) => {
         chrome.runtime.sendMessage(
           { type: SFX_LIST_ANNOTATIONS, tabId } as { type: string; tabId: number },
-          (raw: { ok: boolean; pins?: PinDescriptor[]; error?: string } | undefined) => {
+          (raw: { ok: boolean; pins?: PinDescriptor[]; unreadable?: number; error?: string } | undefined) => {
             if (chrome.runtime.lastError || !raw) {
               resolve({ ok: false, error: chrome.runtime.lastError?.message ?? 'no response' });
             } else {
@@ -134,6 +137,17 @@ export async function mountPins(
   if (myToken !== _mountToken) return;
 
   const pins = resp.pins;
+
+  // Say it once, not after every refresh.
+  const unreadable = Number(resp.unreadable) || 0;
+  if (unreadable > _unreadable) {
+    showToastFn(
+      `${unreadable === 1 ? '1 note' : `${unreadable} notes`} could not be read, so not all are shown. ` +
+        'If your notes are in OneDrive, check that it is running.',
+      true,
+    );
+  }
+  _unreadable = unreadable;
 
   // Register ONE shared throttled scroll + resize listener for element pin repositioning
   let _lastRepos = 0;

@@ -5,6 +5,11 @@ All notable changes to **stikfix** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- One note that cannot be read, for example while OneDrive is not running, no longer hides all the others. stikfix shows the rest and says that one is missing ([#40](https://github.com/omernesh/stikfix/issues/40)).
+
 ## [1.8.0] - 2026-12-24
 
 ### Upgrading from 1.7.1 or older
