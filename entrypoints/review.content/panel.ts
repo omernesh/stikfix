@@ -46,6 +46,8 @@ let _pins: PinDescriptor[] = [];
 let _countEl: HTMLSpanElement | null = null;
 let _listEl: HTMLDivElement | null = null;
 let _testNotesEl: HTMLDivElement | null = null;
+/** Serials of the test notes in that box. */
+let _offered = new Set<string>();
 let _searchInput: HTMLInputElement | null = null;
 let _filterBtns: Map<FilterStatus, HTMLButtonElement> = new Map();
 let _scopeToggle: HTMLInputElement | null = null;
@@ -307,6 +309,7 @@ export function teardownPanel(): void {
   _countEl = null;
   _listEl = null;
   _testNotesEl = null;
+  _offered = new Set();
   _searchInput = null;
   _filterBtns = new Map();
   _scopeToggle = null;
@@ -371,6 +374,17 @@ async function findTestNotes(): Promise<PinDescriptor[]> {
   return (resp.pins ?? []).filter(isTestNote);
 }
 
+/** The list below: every note but the test notes that the box above it already shows. */
+function listedPins(): PinDescriptor[] {
+  return _pins.filter((p) => !(_offered.has(p.serial) && isTestNote(p)));
+}
+
+function setOffered(notes: PinDescriptor[]): void {
+  _offered = new Set(notes.map((n) => n.serial));
+  updateFilterCounts();
+  renderList();
+}
+
 async function offerTestNotes(): Promise<void> {
   const box = _testNotesEl;
   if (!box) return;
@@ -382,6 +396,7 @@ async function offerTestNotes(): Promise<void> {
   }
   box.replaceChildren();
   box.hidden = notes.length === 0;
+  setOffered(notes);
   if (notes.length === 0) return;
 
   const count = notes.length === 1 ? '1 test note' : `${notes.length} test notes`;
@@ -436,7 +451,7 @@ async function deleteTestNotes(serials: string[]): Promise<void> {
 }
 
 function filteredPins(): PinDescriptor[] {
-  let result = _pins;
+  let result = listedPins();
 
   // Status filter. 'all' shows OPEN work only (status !== 'read'); the dedicated
   // 'read' chip shows archived notes; other chips match their status exactly.
@@ -461,13 +476,14 @@ function filteredPins(): PinDescriptor[] {
 }
 
 function updateFilterCounts(): void {
-  const openCount = _pins.filter(p => p.status !== 'read').length;
+  const pins = listedPins();
+  const openCount = pins.filter(p => p.status !== 'read').length;
   const counts: Record<FilterStatus, number> = {
     all: openCount,
-    unread: _pins.filter(p => p.status === 'unread').length,
-    flagged: _pins.filter(p => p.status === 'flagged').length,
-    resolved: _pins.filter(p => p.status === 'resolved').length,
-    read: _pins.filter(p => p.status === 'read').length,
+    unread: pins.filter(p => p.status === 'unread').length,
+    flagged: pins.filter(p => p.status === 'flagged').length,
+    resolved: pins.filter(p => p.status === 'resolved').length,
+    read: pins.filter(p => p.status === 'read').length,
   };
 
   for (const [key, btn] of _filterBtns) {
@@ -500,6 +516,7 @@ function renderList(): void {
     _listEl.removeChild(_listEl.firstChild);
   }
 
+  const pins = listedPins();
   const visible = filteredPins();
 
   if (visible.length === 0) {
@@ -509,11 +526,13 @@ function renderList(): void {
     // project would otherwise read as the misleading "No matches." — point the
     // user at the Read chip instead.
     const allArchived =
-      _filter === 'all' && _pins.length > 0 && _pins.every(p => p.status === 'read');
+      _filter === 'all' && pins.length > 0 && pins.every(p => p.status === 'read');
     empty.textContent = allArchived
       ? 'All notes archived — see the Read filter.'
-      : _pins.length === 0
-        ? 'No notes yet.'
+      : pins.length === 0
+        ? _pins.length === 0
+          ? 'No notes yet.'
+          : 'No other notes.'
         : 'No matches.';
     _listEl.appendChild(empty);
     return;
