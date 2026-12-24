@@ -171,7 +171,16 @@ if (subcommand === 'init') {
   const root = resolve(rootArg);
   const name = basename(root);
   const notesDir = join(root, 'notes');
-  if (givenRoot === undefined) mkdirSync(root, { recursive: true });
+  if (givenRoot === undefined) {
+    try {
+      mkdirSync(root, { recursive: true });
+    } catch (err) {
+      // For example a saved folder on a drive that is not connected.
+      console.error(`stikfix init: cannot use the notes folder ${root}: ${err instanceof Error ? err.message : String(err)}`);
+      console.error('Connect the drive, or choose another folder: npx --yes stikfix@latest init --root <folder>');
+      process.exit(1);
+    }
+  }
 
   // __dirname is dist/host/ of the package or the checkout.
   const projectRoot = resolve(join(__dirname, '..', '..'));
