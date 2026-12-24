@@ -133,12 +133,15 @@ export function resolveSerialFile(notesDir: string, serial: string): string | nu
  * CANONICAL: reads fm['note_position'] into the note_position descriptor field —
  * the SAME key that buildFrontmatter writes AND the extension consumer reads off
  * the wire. Do NOT use alternative key names (a mismatch breaks free-pin placement).
+ * A note that cannot be read is left out and reported to `opts.onUnreadable`: one file that
+ * OneDrive cannot fetch must not hide all the others.
+ *
  * Also maps fm['reply'] → reply and fm['fixed_in'] → fixedIn (snake_case → camelCase).
  */
 export function listAnnotations(
   notesDir: string,
   pageUrl: string,
-  opts?: { allUrls?: boolean; includeDone?: boolean },
+  opts?: { allUrls?: boolean; includeDone?: boolean; onUnreadable?: (file: string) => void },
 ): PinDescriptor[] {
   // Read notes must not produce pins. The review-notes skill marks a note done
   // two ways (belt-and-suspenders): it renames the file to `*.read.md` AND sets
@@ -155,7 +158,15 @@ export function listAnnotations(
   for (const file of files) {
     // A serial used by several notes cannot identify one — use the full id instead.
     const serial = serialCounts.get(serialOf(file)) === 1 ? serialOf(file) : noteId(file);
-    const note = parseNote(readFileSync(join(notesDir, file), 'utf8'));
+    let content: string;
+    try {
+      content = readFileSync(join(notesDir, file), 'utf8');
+    } catch (err) {
+      // Gone since the folder was listed: renamed or deleted, which is no problem.
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') opts?.onUnreadable?.(file);
+      continue;
+    }
+    const note = parseNote(content);
     if (!note) continue;
     const { fm } = note;
 

@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The extension follows a host update right away.** When the host is newer than the extension, the extension updates itself as soon as no note is open, instead of at the next hourly check. If that doesn't work, the popup says so and what to do.
 ### Changed
 - **`npx stikfix init` no longer needs a project folder.** Run it once, from anywhere, and it covers all your projects. Without `--root` it keeps the default folder you already have, or uses `stikfix-notes` in your home folder (in Documents on Windows). Before, it used the folder you ran it in.
+- One note that cannot be read, for example while OneDrive is not running, no longer hides all the others. stikfix shows the rest and says that one is missing ([#40](https://github.com/omernesh/stikfix/issues/40)).
 
 ## [1.8.0] - 2026-12-24
 
