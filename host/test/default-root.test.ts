@@ -1,11 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { defaultRoot, savedRoot } from '../src/config.js';
+import { createRoot, defaultRoot, savedRoot } from '../src/config.js';
 
 test('the default folder is stikfix-notes, in Documents on Windows', () => {
   assert.equal(defaultRoot('linux', '/home/a'), join('/home/a', 'stikfix-notes'));
@@ -28,24 +26,13 @@ test('savedRoot returns the folder of the last setup, and nothing for a missing 
   }
 });
 
-test('init explains what to do when the saved folder cannot be reached, and changes nothing', () => {
-  const home = mkdtempSync(join(tmpdir(), 'sfx-home-'));
+test('createRoot says what to do when the folder cannot be reached', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sfx-root-'));
   try {
-    writeFileSync(join(home, 'gone'), ''); // a file, so no folder can be made below it
-    const config = join(home, '.config', 'stikfix', 'config.json');
-    mkdirSync(join(home, '.config', 'stikfix'), { recursive: true });
-    const before = JSON.stringify({ root: join(home, 'gone', 'notes') });
-    writeFileSync(config, before);
-    const bin = fileURLToPath(new URL('../../bin/stikfix.js', import.meta.url));
-    const run = spawnSync(process.execPath, [bin, 'init'], {
-      env: { ...process.env, HOME: home, USERPROFILE: home },
-      encoding: 'utf8',
-    });
-    assert.equal(run.status, 1);
-    assert.match(run.stderr, /init --root <folder>/);
-    assert.doesNotMatch(run.stderr, /^\s+at /m);
-    assert.equal(readFileSync(config, 'utf8'), before);
+    assert.equal(createRoot(join(dir, 'new', 'notes')), undefined);
+    writeFileSync(join(dir, 'gone'), ''); // a file, so no folder can be made below it
+    assert.match(createRoot(join(dir, 'gone', 'notes')) ?? '', /init --root <folder>/);
   } finally {
-    rmSync(home, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
   }
 });

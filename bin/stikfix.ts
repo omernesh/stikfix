@@ -19,7 +19,7 @@ import { createInterface } from 'node:readline';
 
 import { registerNativeHost, createLauncherFiles, refreshStartup, registerStartup, unregisterStartup, teardownHost, DEFAULT_GECKO_ID } from '../host/src/bootstrap/register.js';
 import type { TargetBrowser } from '../host/src/bootstrap/register.js';
-import { defaultRoot, savedRoot } from '../host/src/config.js';
+import { createRoot, defaultRoot, savedRoot } from '../host/src/config.js';
 import { STABLE_EXTENSION_ID, MANIFEST_PUBLIC_KEY } from '../host/src/extension-id.js';
 import { installExtension, removeExtension } from './extension-install.js';
 import { hostDir, installHost, removeHost } from './host-install.js';
@@ -172,12 +172,9 @@ if (subcommand === 'init') {
   const name = basename(root);
   const notesDir = join(root, 'notes');
   if (givenRoot === undefined) {
-    try {
-      mkdirSync(root, { recursive: true });
-    } catch (err) {
-      // For example a saved folder on a drive that is not connected.
-      console.error(`stikfix init: cannot use the notes folder ${root}: ${err instanceof Error ? err.message : String(err)}`);
-      console.error('Connect the drive, or choose another folder: npx --yes stikfix@latest init --root <folder>');
+    const problem = createRoot(root);
+    if (problem) {
+      console.error('stikfix init: ' + problem);
       process.exit(1);
     }
   }
