@@ -56,6 +56,44 @@ describe('explainSyncError', () => {
     assert.ok(details!.includes('https://***@example.com/a.git/'));
   });
 
+  test('tokens in addresses are hidden, and so is a password with an @', () => {
+    const { details } = explainSyncError(
+      "fatal: unable to access 'https://example.com/a.git?private_token=s3cret&x=1': Could not resolve host\n" +
+      'https://example.com/b?access_token=s3cret https://example.com/c?a=1&token=s3cret https://me:p@s3cret@example.com/d',
+    );
+    assert.ok(!details!.includes('s3cret'), details);
+    assert.ok(details!.includes("?private_token=***&x=1'"), details);
+  });
+
+  // As GitHub documents it: "Working with push protection from the command line".
+  const blocked = (...paths: string[]) => [
+    'remote: error: GH013: Repository rule violations found for refs/heads/main.',
+    'remote:',
+    'remote: - GITHUB PUSH PROTECTION',
+    'remote:   Resolve the following violations before pushing again',
+    'remote:   - Push cannot contain secrets',
+    'remote:     —— GitHub Personal Access Token ——————————————————————',
+    'remote:      locations:',
+    ...paths.flatMap((path) => ['remote:        - commit: 8728dbe67', `remote:          path: ${path}   `]),
+    'remote:      (?) To push, remove secret from commit(s) or follow this URL to allow the secret.',
+    'remote:      https://github.com/a/b/security/secret-scanning/unblock-secret/abc',
+    ' ! [remote rejected] main -> main (push declined due to repository rule violations)',
+  ].join('\n');
+
+  test('a secret that GitHub found is named with its file, and no other branch is suggested', () => {
+    const { text, details } = explainSyncError(blocked('notes/0002-a.md:12', 'notes/0002-a.md:14'));
+    assert.match(text, /secret.* in notes\/0002-a\.md and refused/);
+    assert.doesNotMatch(text, /another branch/);
+    assert.match(details!, /unblock-secret\/abc/);
+    assert.match(explainSyncError(blocked('a.md:1', 'b.md:1', 'c.md:1')).text, /in a\.md and b\.md and 1 more and/);
+    assert.match(explainSyncError(blocked()).text, /in your notes and/);
+  });
+
+  test('another rule of GitHub is about the branch', () => {
+    const { text } = explainSyncError('remote: error: GH013: Repository rule violations found for refs/heads/main.\nremote: - Changes must be made through a pull request.');
+    assert.match(text, /another branch/);
+  });
+
   test('of a very long text the end is kept', () => {
     const { details } = explainSyncError('x'.repeat(9000) + ' the reason');
     assert.ok(details!.length < 2100 && details!.endsWith('the reason'));
