@@ -609,7 +609,7 @@ async function handleListAnnotations(
   tabId: number,
   scope?: 'all',
   includeDone?: boolean
-): Promise<{ ok: true; pins: PinDescriptor[] } | { ok: false; error: string }> {
+): Promise<{ ok: true; pins: PinDescriptor[]; unreadable?: number } | { ok: false; error: string }> {
   const relayed = await relayForTab(
     tabId,
     (tabUrl) =>
@@ -623,9 +623,9 @@ async function handleListAnnotations(
     return relayed;
   }
   try {
-    const body = (await relayed.resp.json()) as { pins: PinDescriptor[]; version?: string };
+    const body = (await relayed.resp.json()) as { pins: PinDescriptor[]; version?: string; unreadable?: number };
     updateMonitor.hostSeen(body.version).catch(console.error);
-    return { ok: true, pins: Array.isArray(body.pins) ? body.pins : [] };
+    return { ok: true, pins: Array.isArray(body.pins) ? body.pins : [], unreadable: body.unreadable };
   } catch {
     return { ok: false, error: 'Host returned non-JSON on 200' };
   }
