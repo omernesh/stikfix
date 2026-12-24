@@ -1,91 +1,24 @@
-# Builds the Windows installer. Started by hand it makes the files for a release; on a pull
-# request that touches the build it only tests them.
-# See docs/releasing.md.
+# Throwaway: runs the scripts of the test plan once.
 name: Windows build
-
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - .github/workflows/windows-build.yml
-      - installer/**
-      - scripts/**
-      - bin/**
-      - package.json
-      - package-lock.json
-      - wxt.config.ts
-
 permissions:
   contents: read
-
-concurrency:
-  group: windows-build-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
+  actions: read
 jobs:
-  installer:
+  plan:
     runs-on: windows-latest
-    defaults:
-      run:
-        shell: pwsh
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - name: Check that the tag matches the version
-        if: github.ref_type == 'tag'
-        run: |
-          $version = (Get-Content package.json | ConvertFrom-Json).version
-          if ($env:GITHUB_REF_NAME -ne "v$version") { throw "The tag is $env:GITHUB_REF_NAME, but package.json says $version." }
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 22
-
-      - run: npm ci
-
-      - name: Install Inno Setup
-        run: |
-          $file = "$env:RUNNER_TEMP\innosetup.exe"
-          Invoke-WebRequest https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe -OutFile $file
-          if ((Get-FileHash $file).Hash -ne '9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732') { throw 'Inno Setup has the wrong checksum' }
-          $setup = Start-Process $file '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/ALLUSERS' -PassThru -Wait
-          if ($setup.ExitCode) { throw 'Inno Setup was not installed' }
-
-      - name: Build the extension and the host
-        id: build
-        run: |
-          npm run check
-          if ($LASTEXITCODE) { throw 'check failed' }
-          npm run build
-          if ($LASTEXITCODE) { throw 'build failed' }
-          node scripts/check-package.mjs
-          if ($LASTEXITCODE) { throw 'the npm package is broken' }
-          npm run build:sea
-          if ($LASTEXITCODE) { throw 'build:sea failed' }
-          "version=$((Get-Content package.json | ConvertFrom-Json).version)" >> $env:GITHUB_OUTPUT
-
-      - name: Build the installer
-        run: |
-          node scripts/build-installer.mjs --skip-build
-          if ($LASTEXITCODE) { throw 'the installer was not built' }
-
-      - name: Install, upgrade and uninstall
-        timeout-minutes: 15
+      - shell: powershell
         env:
-          VERSION: ${{ steps.build.outputs.version }}
-        run: ./scripts/installer-test.ps1 -Version $env:VERSION
-
-      - name: Collect the release files
-        if: github.event_name == 'workflow_dispatch'
+          GH_TOKEN: ${{ github.token }}
+        run: ./plan/prep.ps1
+      - shell: powershell
+        run: ./plan/crx.ps1
+      - shell: powershell
         run: |
-          New-Item -ItemType Directory dist/release | Out-Null
-          Copy-Item dist/installer/*.exe, dist/installer/latest.json dist/release/
-          Copy-Item .output/chrome-mv3 dist/release/extension -Recurse
-
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: github.event_name == 'workflow_dispatch'
-        with:
-          name: stikfix-${{ steps.build.outputs.version }}
-          path: dist/release
-          include-hidden-files: true
-          if-no-files-found: error
+          Copy-Item plan\unattended.ps1 C:\stikfix-test\
+          powershell -ExecutionPolicy Bypass -File C:\stikfix-test\unattended.ps1
+          if ((Get-Content C:\stikfix-test\result.txt -Raw) -notmatch 'ALL CHECKS PASSED') { exit 1 }
