@@ -11,15 +11,21 @@ import * as http from 'node:http';
 import { resolve as resolvePath } from 'node:path';
 import { BIND_HOST } from './bind.js';
 
+export interface RunningHost {
+  port: number;
+  /** Missing if the answer has none. */
+  version?: string;
+}
+
 /**
  * Probe an existing host instance on the given port.
  *
- * Returns { port } if a live stikfix-host is running for the same root,
+ * Returns its port and version if a live stikfix-host is running for the same root,
  * or null if the port is stale / belongs to something else / unreachable.
  *
  * Bounded by a 700 ms timeout. Uses node:http only (builtins, no new deps).
  */
-export function probeExistingHost(root: string, port: number): Promise<{ port: number } | null> {
+export function probeExistingHost(root: string, port: number): Promise<RunningHost | null> {
   return new Promise((resolve) => {
     const options: http.RequestOptions = {
       hostname: BIND_HOST,
@@ -43,7 +49,7 @@ export function probeExistingHost(root: string, port: number): Promise<{ port: n
             typeof body['root'] === 'string' &&
             resolvePath(body['root'] as string) === resolvePath(root)
           ) {
-            resolve({ port });
+            resolve(typeof body['version'] === 'string' ? { port, version: body['version'] } : { port });
           } else {
             resolve(null);
           }

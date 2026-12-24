@@ -102,7 +102,7 @@ This turnkey installer:
 - creates a **"Stikfix Host" launcher on your Desktop** so you can start the backend with a double-click — no terminal babysitting,
 - puts the ready-built extension in **`stikfix-extension`** in your home folder.
 
-> **Keep it current:** re-run `npx --yes stikfix@latest init` anytime to update the host and the extension. Your default folder stays the same. The loaded extension then reloads itself. Restart a running host afterwards; until then it stays on the old version.
+> **Keep it current:** re-run `npx --yes stikfix@latest init` anytime to update the host and the extension. Your default folder stays the same. The loaded extension then reloads itself. A host that is still running is replaced with the new version.
 
 #### 2. Start the host
 

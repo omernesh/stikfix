@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Updating
 - **Windows installer:** click the update in the tray icon. The extension follows by itself.
-- **`npx`:** run `npx --yes stikfix@latest init`, then restart the host. A folder is no longer needed.
+- **`npx`:** run `npx --yes stikfix@latest init`. It also replaces the host that is running. A folder is no longer needed.
 - **From 1.7.1 or older:** also read "Upgrading" under 1.8.0 below. The extension got a new ID there.
 
 ### Added
@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Large projects are faster ([#45](https://github.com/omernesh/stikfix/issues/45)).** The host no longer reads every note again every four seconds, only those that changed.
 
 ### Fixed
+- **After an update with `npx`, the old host no longer keeps running ([#64](https://github.com/omernesh/stikfix/issues/64)).** `init` stops it, starts the new one and says so. Notes you are writing stay open. It only stops a host that stikfix started for the same folder; otherwise it names the command that stops it.
 - **The blue "Send" button in the toolbar no longer saves a junk note ([#55](https://github.com/omernesh/stikfix/issues/55)).** It was a leftover from development and saved "stikfix relay proof", which agents then worked on. It is now "Choose folder", shown only while a site has none. The notes panel lists such notes and deletes them if you want.
 - **An unsent note is no longer lost ([#37](https://github.com/omernesh/stikfix/issues/37)).** Its text, screenshots and element come back after a reload, a click on a link, Esc, a click on another note, or closing the review tools. Only Send and Cancel end a note. Unsaved changes to an existing note are kept too. Very large screenshots are not kept, and nothing is kept from private windows.
 - **A note you are writing stays open when a web app changes the address** without reloading the page.

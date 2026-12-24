@@ -19,10 +19,11 @@ import { createInterface } from 'node:readline';
 
 import { registerNativeHost, createLauncherFiles, refreshStartup, registerStartup, unregisterStartup, teardownHost, DEFAULT_GECKO_ID } from '../host/src/bootstrap/register.js';
 import type { TargetBrowser } from '../host/src/bootstrap/register.js';
-import { createRoot, defaultRoot, savedRoot } from '../host/src/config.js';
+import { createRoot, defaultRoot, savedRoot, VERSION } from '../host/src/config.js';
 import { STABLE_EXTENSION_ID, MANIFEST_PUBLIC_KEY } from '../host/src/extension-id.js';
 import { installExtension, removeExtension } from './extension-install.js';
 import { hostDir, installHost, removeHost } from './host-install.js';
+import { describeRestart, restartHost } from './host-restart.js';
 import { installReviewNotesSkill, removeReviewNotesSkill } from './skill-install.js';
 // esbuild inlines this file's text via `--loader:.md=text` (build:host-bin);
 // tsc sees it as `string` through the ambient `*.md` module decl (bin/md-text.d.ts).
@@ -136,7 +137,7 @@ const CONFIG_PATH = join(CONFIG_DIR, 'config.json');
 // init subcommand
 // ---------------------------------------------------------------------------
 
-if (subcommand === 'init') {
+async function init(): Promise<void> {
   const rawRoot = values['root'];
   const rawExtId = values['extension-id'];
   const rawPort = values['port'];
@@ -285,6 +286,19 @@ if (subcommand === 'init') {
     console.log('  Startup:      skipped — startup autoload is Windows-only for now.');
   }
 
+  const extension =
+    isFirefox || fromSource
+      ? { ok: true as const, path: resolve(browserOutputDir) }
+      : installExtension(homedir(), chromeOutputDir);
+
+  // After the extension: it looks for its own update as soon as it sees a newer host.
+  const launcher =
+    process.platform === 'win32'
+      ? launcherResult.written.find((p) => p.endsWith('.bat')) ?? ''
+      : launcherResult.written[0] ?? '';
+  const restart = await restartHost({ root, version: VERSION, hostEntry: hostEntryPath, nodePath: process.execPath, port });
+  const hostLines = describeRestart(restart, VERSION, `"${launcher}"`);
+
   // ---------------------------------------------------------------------------
   // Success output
   // ---------------------------------------------------------------------------
@@ -307,9 +321,17 @@ if (subcommand === 'init') {
   console.log('');
   console.log('--- Next steps (no terminal required after these) ---');
   console.log('');
-  console.log('  1. Start the host — double-click the desktop launcher:');
+  if (hostLines) {
+    const [first, ...more] = hostLines;
+    console.log('  1. ' + first);
+    for (const line of more) console.log('     ' + line);
+  } else {
+    console.log('  1. Start the host — double-click the desktop launcher:');
+  }
 
-  if (process.platform === 'win32') {
+  if (hostLines) {
+    // Nothing to start, or the lines above say how.
+  } else if (process.platform === 'win32') {
     // createLauncherFiles resolves the REAL Desktop folder (OneDrive Known
     // Folder Move aware) at shortcut-creation time and reports the ACTUAL
     // .lnk path it wrote in `written` — never assume join(home, 'Desktop', ...).
@@ -332,10 +354,6 @@ if (subcommand === 'init') {
   }
 
   console.log('');
-  const extension =
-    isFirefox || fromSource
-      ? { ok: true as const, path: resolve(browserOutputDir) }
-      : installExtension(homedir(), chromeOutputDir);
   if (!extension.ok) {
     console.error('  [warn] The extension was not copied to ' + extension.path + ': ' + extension.error);
   } else if (!existsSync(join(extension.path, 'manifest.json'))) {
@@ -375,12 +393,16 @@ if (subcommand === 'init') {
 
   console.log('To keep the host up-to-date:');
   console.log('  npx --yes stikfix@latest init');
-  console.log('  Then restart the host if it is running.');
+  console.log('  It also replaces a host that is still running.');
+
+}
 
 // ---------------------------------------------------------------------------
 // uninstall subcommand
 // ---------------------------------------------------------------------------
 
+if (subcommand === 'init') {
+  void init();
 } else if (subcommand === 'uninstall') {
   const browser: TargetBrowser = resolveBrowser(values['browser']);
 

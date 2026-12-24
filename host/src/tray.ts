@@ -134,7 +134,7 @@ $miUpdate.Add_Click({
     $copied = ''
     try { [System.Windows.Forms.Clipboard]::SetText($command); $copied = ' (it is already copied)' } catch { }
     $text = "To update, run this in a terminal$($copied):" + [Environment]::NewLine + [Environment]::NewLine + $command +
-      [Environment]::NewLine + [Environment]::NewLine + 'Then choose "Stop host" in this menu and start stikfix again.'
+      [Environment]::NewLine + [Environment]::NewLine + 'It also restarts the host.'
     [void][System.Windows.Forms.MessageBox]::Show($text, 'Update Stikfix')
     return
   }
