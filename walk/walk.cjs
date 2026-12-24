@@ -38,7 +38,9 @@ async function closeChrome() { // like clicking the X
 const shadow = (p) => p.locator('sfx-review-ui');
 const toolbarText = async (p) => (await p.locator('#sfx-chip').innerText({ timeout: 3000 }).catch(() => '(no toolbar)')).replace(/\s+/g, ' ');
 const toasts = (p) => p.evaluate(() => { const r = document.querySelector('sfx-review-ui')?.shadowRoot; return r ? [...r.querySelectorAll('[id*=toast],[class*=toast]')].map((e) => e.textContent).filter(Boolean).join(' / ') : '(none)'; });
+let settled = false;
 async function openPopup() {
+  if (!settled) { await sleep(12000); settled = true; } // Chrome's sign-in button shrinks and moves the icons
   await ui('front', { win: 'Google Chrome', max: true });
   const pinned = await ui('has', { win: 'Google Chrome', match: '^stikfix', role: 'Button', wait: 1 });
   if (pinned) await ui('click', { win: 'Google Chrome', match: '^stikfix', role: 'Button' });
