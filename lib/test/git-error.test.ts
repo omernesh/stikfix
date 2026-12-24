@@ -56,13 +56,56 @@ describe('explainSyncError', () => {
     assert.ok(details!.includes('https://***@example.com/a.git/'));
   });
 
-  test('tokens in addresses are hidden, and so is a password with an @', () => {
-    const { details } = explainSyncError(
-      "fatal: unable to access 'https://example.com/a.git?private_token=s3cret&x=1': Could not resolve host\n" +
-      'https://example.com/b?access_token=s3cret https://example.com/c?a=1&token=s3cret https://me:p@s3cret@example.com/d',
-    );
-    assert.ok(!details!.includes('s3cret'), details);
-    assert.ok(details!.includes("?private_token=***&x=1'"), details);
+  const hidden = [
+    'https://me:p@FAKE@example.com/d', 'https://me:p/FAKE@example.com/d', 'https://FAKE@example.com/d', 'https://me:1/2/FAKE@example.com:8443/d',
+    ...['private_token', 'access_token', 'token', 'pat', 'pwd', 'jwt', 'sig', 'api_key'].flatMap((name) => [
+      `https://example.com/a?${name}=FAKE`, `'https://example.com/a.git?a=1&${name}=FAKE&x=1': Could not`, `https://example.com/#${name}=FAKE`,
+    ]),
+    'Authorization: Bearer FAKE', 'authorization: Basic FAKE', '"Authorization": "token FAKE"', 'got bearer FAKE from the hook',
+    'GITHUB_TOKEN=FAKE', 'remote: MY_SECRET_2=FAKE', 'export DB_PASSWORD="two FAKE words"', "AWS_SECRET_ACCESS_KEY='FAKE'", 'secretKey = FAKE',
+    '"api_key": "FAKE"', 'password: FAKE', 'user[password]=FAKE', 'curl --token FAKE', 'TOKEN=a&FAKE', "PASSWORD=it's;FAKE",
+    ...['ghp_', 'gho_', 'ghs_', 'ghu_', 'ghr_', 'github_pat_', 'glpat-', 'npm_', 'sk-', 'xoxb-', 'xoxp-', 'AKIA'].flatMap((start) => [
+      `found ${start}FAKE in a.md`, `"${start}abc_FAKE"`, `a.md:3:${start}12FAKE`,
+    ]),
+    'eyJhbGciOi.FAKE.FAKE',
+  ];
+  test('passwords and tokens are hidden, wherever they stand', () => {
+    for (const secret of hidden) {
+      const { text, details } = explainSyncError(`lint failed\n${secret}\nthe reason`);
+      assert.ok(!`${text}${details}`.includes('FAKE'), `${secret} -> ${details}`);
+      assert.ok(details!.startsWith('lint failed\n') && details!.endsWith('\nthe reason'), details);
+    }
+  });
+
+  test('what is no secret stays readable', () => {
+    for (const plain of [
+      'PATH=/usr/bin', 'remote: path: notes/0002-a.md:4', 'see https://example.com/@name/a and git@example.com:a/b.git',
+      'the task-list, disk-full', 'Host key verification failed.', 'gpg: signing failed: No secret key', 'author=me',
+    ]) assert.equal(explainSyncError(plain).details, plain);
+  });
+
+  test('a cut never leaves a secret without the word that shows it', () => {
+    for (const secret of ['Authorization: Basic FAKE', 'Bearer FAKE', 'token = FAKE', 'https://me:FAKE@example.com', 'ghp_FAKE']) {
+      for (const space of [' ', '\n']) {
+        for (let after = 9_900; after < 10_100; after++) {
+          // Many short secrets behind it, which get shorter when hidden: the start stays visible.
+          const filler = `${space}a ghp_${'x'.repeat(200)}`.repeat(60).slice(-after);
+          const { details } = explainSyncError(`${'word '.repeat(50)}${secret}${filler}`);
+          assert.ok(!details!.includes('FAKE'), `${secret} ${after}: ${details!.slice(0, 80)}`);
+        }
+      }
+    }
+  });
+
+  test('long texts take no time', () => {
+    const n = 100_000;
+    for (const long of ['x', 'a.', 'token', 'token-', '-', 'a://', 'eyJ', 'key=', '"', ' ', '\n', 'path: ', 'permission to ', 'repository ', 'word ', 'bearer ', `${'y'.repeat(499)} `]) {
+      const start = performance.now();
+      const { details } = explainSyncError(`${long.repeat(n / long.length)}\nGITHUB PUSH PROTECTION ${long.repeat(9_000 / long.length)}\nthe reason`);
+      const took = performance.now() - start;
+      assert.ok(took < 500, `${JSON.stringify(long.slice(0, 20))}: ${Math.round(took)} ms`);
+      assert.ok(details!.endsWith(' reason') && details!.length <= 2001);
+    }
   });
 
   // As GitHub documents it: "Working with push protection from the command line".
