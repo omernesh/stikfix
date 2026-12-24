@@ -5,6 +5,11 @@ All notable changes to **stikfix** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- **The tray icon no longer offers the Windows installer to people who set stikfix up with `npx` ([#25](https://github.com/omernesh/stikfix/issues/25)).** It would have installed a second copy. It now shows the command that updates stikfix and copies it.
+
 ## [1.8.0] - 2026-12-23
 
 ### Upgrading from 1.7.1 or older
