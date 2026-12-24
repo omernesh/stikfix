@@ -18,7 +18,7 @@ Everything runs on `127.0.0.1`. No cloud, no accounts — your code and your not
 This is the one-click route: download an installer, run it, done.
 
 1. Grab the latest **`stikfix-setup-<version>.exe`** from the [releases page](https://github.com/omernesh/stikfix/releases/latest).
-2. Run it. It asks for **administrator rights** — it needs them to write the browser policy that installs the extension for you.
+2. Run it. It asks for **administrator rights** — it needs them to write the browser policy that installs the extension for you. If someone else has to approve that with their account, use the [developer path](../README.md#developer-path-macos-linux-or-from-source-on-windows) instead: the installer would set stikfix up for them, not for you.
 3. Choose a setup type:
    - **Complete** — host + extension in every Chromium browser it finds (Chrome/Edge/Brave) + run-on-login + desktop shortcut. Fully automatic, no terminal.
    - **Custom** — pick components and tasks individually, and choose your **notes folder**.
