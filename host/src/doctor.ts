@@ -28,6 +28,7 @@ import { parseArgs } from 'node:util';
 
 import { defaultRoot } from './config.js';
 import { committedFilesAdvice, committedPrivateFiles } from './private-files.js';
+import { knownPorts, statePath } from './state-files.js';
 import { nativeManifestPath } from './bootstrap/register.js';
 import { RETIRED_EXTENSION_ID, STABLE_EXTENSION_ID } from './extension-id.js';
 
@@ -233,23 +234,12 @@ function fetchStatus(port: number, timeoutMs: number): Promise<Record<string, un
 // invoked through runCheck() below so a thrown error never escapes.
 // ---------------------------------------------------------------------------
 
-async function checkHostRunning(root: string): Promise<{ status: CheckStatus; detail: string }> {
+async function checkHostRunning(root: string, home: string): Promise<{ status: CheckStatus; detail: string }> {
   const HOST_NOT_RUNNING_DETAIL =
     'host not running — start it via the desktop launcher or it will auto-start on login';
 
-  const portPath = join(root, '.stikfix-port');
-  if (!existsSync(portPath)) {
-    return { status: 'warn', detail: HOST_NOT_RUNNING_DETAIL };
-  }
-
-  const portStr = readFileSync(portPath, 'utf8').trim();
-  const port = Number(portStr);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    return {
-      status: 'warn',
-      detail: `${HOST_NOT_RUNNING_DETAIL} (invalid port file content: "${portStr}")`,
-    };
-  }
+  const port = knownPorts(root, home)[0];
+  if (port === undefined) return { status: 'warn', detail: HOST_NOT_RUNNING_DETAIL };
 
   try {
     const body = await fetchStatus(port, 1500);
@@ -268,13 +258,13 @@ async function checkHostRunning(root: string): Promise<{ status: CheckStatus; de
   }
 }
 
-async function checkTokenPortFiles(root: string): Promise<{ status: CheckStatus; detail: string }> {
-  const portPath = join(root, '.stikfix-port');
-  const tokenPath = join(root, '.stikfix-token');
+async function checkTokenPortFiles(root: string, home: string): Promise<{ status: CheckStatus; detail: string }> {
+  const portPath = statePath(root, 'port', home);
+  const tokenPath = statePath(root, 'token', home);
   const portExists = existsSync(portPath);
   const tokenExists = existsSync(tokenPath);
   const committed = await committedPrivateFiles(root);
-  if (committed.length > 0) return { status: 'warn', detail: committedFilesAdvice(committed) };
+  if (committed.length > 0) return { status: 'warn', detail: committedFilesAdvice(committed, root) };
   if (portExists && tokenExists) {
     return { status: 'pass', detail: `${portPath} and ${tokenPath} both present` };
   }
@@ -505,10 +495,10 @@ export async function collectDoctorResult(opts: DoctorOptions = {}): Promise<Doc
     }),
   );
 
-  checks.push(await runCheck('host-running', 'HTTP host reachable', () => checkHostRunning(root)));
+  checks.push(await runCheck('host-running', 'HTTP host reachable', () => checkHostRunning(root, home)));
 
   checks.push(
-    await runCheck('token-port-files', 'Token + port files present', () => checkTokenPortFiles(root)),
+    await runCheck('token-port-files', 'Token + port files present', () => checkTokenPortFiles(root, home)),
   );
 
   checks.push(

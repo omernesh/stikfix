@@ -12,9 +12,9 @@
 
 import { execFileSync, spawn } from 'node:child_process';
 import { readFileSync, readdirSync, readlinkSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { PORT_RANGE_END, PORT_RANGE_START } from '../host/src/bind.js';
-import { isSameFolder, probeExistingHost, probePort, type RunningHost } from '../host/src/probe.js';
+import { findRunningHost, isSameFolder, probePort, type RunningHost } from '../host/src/probe.js';
 
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
@@ -91,16 +91,6 @@ function linuxListener(port: number): number | null {
   return null;
 }
 
-async function runningHost(root: string): Promise<RunningHost | null> {
-  try {
-    const port = Number(readFileSync(join(root, '.stikfix-port'), 'utf8').trim());
-    if (!Number.isInteger(port) || port <= 0 || port > 65535) return null;
-    return await probeExistingHost(root, port);
-  } catch {
-    return null; // never started here
-  }
-}
-
 function isAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -142,7 +132,7 @@ export async function restartHost(opts: {
   port?: number;
 }): Promise<RestartResult> {
   const { root, version } = opts;
-  const old = await runningHost(root);
+  const old = await findRunningHost(root);
   if (!old) return { kind: 'none' };
   if (old.version === version) return { kind: 'current', version };
   const from = old.version ?? 'an older version';
@@ -168,7 +158,7 @@ export async function restartHost(opts: {
   // A dead process stays in the list while the program that started it is busy, for example an
   // AI agent that is waiting for this command. Then a port that no longer answers must do.
   const gone = await until(() => !isAlive(owner.pid), 3_000);
-  if (!gone && !(await until(async () => (await runningHost(root)) === null, 5_000))) {
+  if (!gone && !(await until(async () => (await findRunningHost(root)) === null, 5_000))) {
     return notStopped('it did not react');
   }
 
@@ -177,7 +167,7 @@ export async function restartHost(opts: {
   child.on('error', () => undefined); // reported below: it does not answer
   child.unref();
   let started: RunningHost | null = null;
-  await until(async () => (started = await runningHost(root)) !== null, 15_000);
+  await until(async () => (started = await findRunningHost(root)) !== null, 15_000);
   return started ? { kind: 'restarted', from, port: (started as RunningHost).port } : { kind: 'not-started', from, ...fixed };
 }
 

@@ -5,9 +5,9 @@
  */
 
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync } from 'node:fs';
 import { replaceFile } from './safe-write.js';
+import { readState, stateDir, statePath } from './state-files.js';
 import type { AnnotationPayload } from './types.js';
 
 export interface SentNote {
@@ -15,7 +15,6 @@ export interface SentNote {
   serial: string;
 }
 
-export const SENT_FILE = '.stikfix-sent';
 const MAX_REMEMBERED = 100;
 
 /**
@@ -31,14 +30,14 @@ export function sendKey(notesDir: string, p: AnnotationPayload): string | null {
 }
 
 export class SentNotes {
-  #path: string;
+  #root: string;
   #sent: Map<string, SentNote>;
 
   constructor(root: string) {
-    this.#path = join(root, SENT_FILE);
+    this.#root = root;
     this.#sent = new Map();
     try {
-      for (const [key, note] of Object.entries(JSON.parse(readFileSync(this.#path, 'utf8')) as Record<string, SentNote>)) {
+      for (const [key, note] of Object.entries(JSON.parse(readState(root, 'sent')) as Record<string, SentNote>)) {
         if (typeof note?.file === 'string' && typeof note.serial === 'string') this.#sent.set(key, note);
       }
     } catch {
@@ -57,6 +56,11 @@ export class SentNotes {
     // A Map iterates in insertion order, so the first key is the oldest.
     if (this.#sent.size > MAX_REMEMBERED) this.#sent.delete(this.#sent.keys().next().value as string);
     // The note itself is saved; without this file only a restarted host has forgotten it.
-    await replaceFile(this.#path, JSON.stringify(Object.fromEntries(this.#sent))).catch(() => undefined);
+    try {
+      mkdirSync(stateDir(this.#root), { recursive: true, mode: 0o700 });
+      await replaceFile(statePath(this.#root, 'sent'), JSON.stringify(Object.fromEntries(this.#sent)));
+    } catch {
+      // see above
+    }
   }
 }

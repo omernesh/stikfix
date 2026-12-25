@@ -71,7 +71,7 @@ describe('private files in a git repo', () => {
   });
 
   test('the advice asks for a new token only when the token was committed', () => {
-    assert.match(committedFilesAdvice(['.stikfix-token']), /restart the host/);
-    assert.doesNotMatch(committedFilesAdvice(['.stikfix-port']), /restart the host/);
+    assert.match(committedFilesAdvice(['.stikfix-token'], '/p'), /restart the host/);
+    assert.doesNotMatch(committedFilesAdvice(['.stikfix-port'], '/p'), /restart the host/);
   });
 });

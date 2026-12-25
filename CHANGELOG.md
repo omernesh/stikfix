@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The host starts when OneDrive is not running.** With the project or notes folder in OneDrive or another cloud drive, it stopped with "Cannot read … .stikfix-port". stikfix now keeps its own files (port, access token, list of sent notes) in your home folder instead of in the project folder. Your browser stays connected. Notes that are only in the cloud can be read again once OneDrive runs; new notes are saved either way.
+- `.stikfix-port`, `.stikfix-token` and `.stikfix-sent` in a project folder are no longer used. You can delete them once every computer that shares the folder has this version.
 - Uninstalling on Windows left the script of the tray icon behind, and everywhere a few empty folders. They are removed now.
 - The Windows uninstaller now tells you to remove a hand-loaded extension in your browser yourself.
 

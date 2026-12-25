@@ -30,6 +30,7 @@ let child;
 try {
   child = spawn(process.execPath, [HOST_DIST, '--root', tmpRoot], {
     stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, HOME: tmpRoot, USERPROFILE: tmpRoot },
   });
 
   // Collect stderr for diagnostics

@@ -5,7 +5,7 @@
  * (com.stikfix.host). It responds to GET_TOKEN with { type:'TOKEN', ... }
  * from disk-backed files, then exits (sendNativeMessage one-shot — Pitfall 3).
  *
- * ONB-02: Reads the token from <root>/.stikfix-token and delivers it to the SW.
+ * ONB-02: Reads the project's token (state-files.ts) and delivers it to the SW.
  * ONB-04: Chrome spawns this on demand; no persistent process or HTTP server.
  *
  * Security:
@@ -22,6 +22,7 @@ import { spawn } from 'node:child_process';
 import { sendNativeMessage, readNativeMessages } from './native-msg.js';
 import { NoFolderDialogError, pickFolder } from './folder-picker.js';
 import { validateChosenFolder } from './validate-folder.js';
+import { knownPorts, readState } from './state-files.js';
 
 // Re-export so existing importers (native-host.test.ts) keep working unchanged
 // after the validation logic moved to validate-folder.ts (single source of truth).
@@ -170,29 +171,20 @@ function spawnDetachedHost(
 }
 
 /**
- * Read the optional `.stikfix-port` for `tokenRoot`, then send the final TOKEN
+ * Read the optional port for `tokenRoot`, then send the final TOKEN
  * frame and exit(0). One-shot terminal step for a successful GET_TOKEN — the
  * only stdout write on this path.
  */
 function sendTokenFrame(tokenRoot: string, token: string, name: string, notesDir: string): void {
   // Port is optional — read if present; SW falls back to port scan (A5 fallback).
-  let port: number | undefined;
-  try {
-    const raw = readFileSync(join(tokenRoot, '.stikfix-port'), 'utf8').trim();
-    const parsed = parseInt(raw, 10);
-    if (!isNaN(parsed)) {
-      port = parsed;
-    }
-  } catch {
-    // .stikfix-port absent is OK — SW re-probes (A5)
-  }
+  const port: number | undefined = knownPorts(tokenRoot)[0];
 
   sendNativeMessage({ type: 'TOKEN', token, port, name, notesDir });
   process.exit(0);
 }
 
 /**
- * GET_TOKEN self-heal: the `.stikfix-token` is missing because the HTTP host has
+ * GET_TOKEN self-heal: the token is missing because the HTTP host has
  * never started (fresh install) or was stopped. Rather than fail the pairing and
  * make the user hunt for a "start the host" step, auto-start the host (detached)
  * and poll briefly for the token file it writes, then return TOKEN. This makes
@@ -207,13 +199,11 @@ function autoStartAndReturnToken(
   name: string,
   notesDir: string,
 ): void {
-  const tokenPath = join(tokenRoot, '.stikfix-token');
-
   const started = spawnDetachedHost(cfg, tokenRoot);
   if (!started.ok) {
     sendNativeMessage({
       type: 'ERROR',
-      error: 'No .stikfix-token in ' + tokenRoot + ' and the host could not be started: ' + started.error,
+      error: 'There is no token yet for ' + tokenRoot + ', and the host could not be started: ' + started.error,
     });
     process.exit(1);
   }
@@ -221,12 +211,7 @@ function autoStartAndReturnToken(
   // Poll ~5s (25 × 200ms) for the freshly-started host to bind + write the token.
   const deadline = Date.now() + 5000;
   const tick = (): void => {
-    let tok = '';
-    try {
-      tok = readFileSync(tokenPath, 'utf8').trim();
-    } catch {
-      tok = '';
-    }
+    const tok = readState(tokenRoot, 'token');
     if (tok.length > 0) {
       sendTokenFrame(tokenRoot, tok, name, notesDir);
       return;
@@ -311,7 +296,7 @@ export function main(): void {
 
   // NOTE: the token (and optional port) are read LAZILY inside the GET_TOKEN
   // branch below — NOT upfront. PICK_FOLDER does not need the token, so reading
-  // it here would wrongly fail the folder dialog whenever .stikfix-token is
+  // it here would wrongly fail the folder dialog whenever the token is
   // absent (e.g. host never started). Config is the only upfront requirement.
   readNativeMessages((msg) => {
     const m = msg as { type?: string; origin?: string; root?: string };
@@ -348,12 +333,7 @@ export function main(): void {
       }
 
       // Token is required ONLY for GET_TOKEN — read it lazily here.
-      let token = '';
-      try {
-        token = readFileSync(join(tokenRoot, '.stikfix-token'), 'utf8').trim();
-      } catch {
-        token = '';
-      }
+      const token = readState(tokenRoot, 'token');
 
       if (token.length > 0) {
         // Happy path: host already running, token on disk → send it and exit.

@@ -9,7 +9,7 @@
  *   with precedence: parsed flag > STIKFIX_* env > npm_config_* env.
  */
 
-import { readFileSync, mkdirSync, writeFileSync, existsSync, rmSync } from 'node:fs';
+import { readFileSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { resolve, join, basename, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
@@ -231,25 +231,4 @@ export function savedRoot(configPath: string): string | undefined {
   } catch {
     return undefined; // not set up yet, or the file is damaged
   }
-}
-
-// ---------------------------------------------------------------------------
-// writeTokenFile (HOST-12)
-// ---------------------------------------------------------------------------
-
-/**
- * Write the resolved token to <root>/.stikfix-token for developer convenience.
- * The file is already gitignored (verified in Phase 1).
- *
- * The token is a credential, so the file is created owner-only (mode 0o600).
- * Any pre-existing file is removed first so a prior, looser-permissioned inode
- * (e.g. 0o644) is not reused. POSIX mode bits are honored on macOS/Linux; on
- * Windows they are largely ignored by the filesystem, which is acceptable.
- */
-export function writeTokenFile(root: string, token: string): void {
-  const tokenPath = join(root, '.stikfix-token');
-  if (existsSync(tokenPath)) {
-    rmSync(tokenPath, { force: true });
-  }
-  writeFileSync(tokenPath, token, { encoding: 'utf8', mode: 0o600 });
 }
