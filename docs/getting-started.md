@@ -45,9 +45,9 @@ Same destination, by hand — this is the path for macOS, Linux, or building the
 npx --yes stikfix@latest init
 ```
 
-Run it once per computer, from any folder; each site asks for its own notes folder on the first note. The command registers the native-messaging host for Chrome and Edge, drops a **"Stikfix Host" launcher on your Desktop**, puts the extension in `stikfix-extension` in your home folder, and auto-installs the **review-notes** skill (`--no-skill` to skip it).
+Run it once per computer, from any folder; each site asks for its own notes folder on the first note. The command registers the native-messaging host for Chrome and Edge, creates a **"Stikfix Host" launcher**, puts the extension in `stikfix-extension` in your home folder, and auto-installs the **review-notes** skill (`--no-skill` to skip it).
 
-**2. Start the host:** double-click the **Stikfix Host** Desktop launcher. Double-clicking again is safe — it won't spawn a duplicate.
+**2. Start the host:** open **Stikfix Host**: on Windows on your Desktop, on Linux in the applications menu, on a Mac the file that the command names. On macOS and Linux it opens a window; keep that open while you use stikfix. Starting it again is safe — it won't spawn a duplicate. On Linux, the folder dialog for your first note needs `zenity` or `kdialog`; most desktops have one of them.
 
 **3. Load the extension:**
 

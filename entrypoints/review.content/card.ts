@@ -28,7 +28,7 @@ import { buildContextSummary } from '../../lib/element-context.js';
 import type { ElementContext } from '../../lib/types.js';
 import { enterMarqueeMode } from './marquee.js';
 import { enterDrawMode } from './draw.js';
-import { clearErrorToasts } from './toast.js';
+import { sendToasts } from '../../lib/send-toasts.js';
 import { mapSendOutcome } from '../../lib/error-toast.js';
 import type { SendOutcome } from '../../lib/error-toast.js';
 import { exceedsBodyCap } from '../../lib/payload-size.js';
@@ -555,7 +555,8 @@ function _doSend(
   showToastFn: (msg: string, isError: boolean, details?: string) => void,
   onSent?: () => void
 ): void {
-  clearErrorToasts(sendBtn);
+  const toasts = sendToasts(showToastFn, sendBtn.getRootNode() as ShadowRoot);
+  showToastFn = toasts.failed;
   sendBtn.disabled = true;
   sendBtn.textContent = 'Sending…';
   cancelBtn.disabled = true;
@@ -628,7 +629,7 @@ function _doSend(
           if (resp.ok) {
             const outcome: SendOutcome = { kind: 'ok', file: resp.file, serial: resp.serial, syncError: resp.syncError };
             const spec = mapSendOutcome(outcome);
-            showToastFn(spec.message, spec.isError, spec.details);
+            toasts.saved(spec.message, spec.isError, spec.details);
             forgetDraft(textarea);
             _doClose(onDismiss);
             // Phase 6: notify after-Send hook (pin re-fetch) — called AFTER dismiss
@@ -647,7 +648,7 @@ function _doSend(
                 (pick: PickFolderResponse | undefined) => {
                   if (chrome.runtime.lastError || !pick) {
                     restoreControls();
-                    showToastFn('No folder chosen — note not saved. Drop again to pick one.', true);
+                    showToastFn('No folder chosen, so the note is not saved yet. Click Send to choose one.', true);
                     return;
                   }
                   if (pick.ok) {
@@ -657,7 +658,7 @@ function _doSend(
                   } else if (pick.cancelled) {
                     // User dismissed the dialog — retrying the pick is the fix.
                     restoreControls();
-                    showToastFn('No folder chosen — note not saved. Drop again to pick one.', true);
+                    showToastFn('No folder chosen, so the note is not saved yet. Click Send to choose one.', true);
                   } else {
                     // Real host/native error — surface it (host not running, etc.).
                     restoreControls();
@@ -1065,7 +1066,8 @@ function _doElementSend(
   onSent?: () => void
 ): void {
   // Step 1: disable controls
-  clearErrorToasts(sendBtn);
+  const toasts = sendToasts(showToastFn, sendBtn.getRootNode() as ShadowRoot);
+  showToastFn = toasts.failed;
   sendBtn.disabled = true;
   sendBtn.textContent = 'Sending…';
   discardBtn.disabled = true;
@@ -1212,7 +1214,7 @@ function _doElementSend(
             if (resp.ok) {
               const outcome: SendOutcome = { kind: 'ok', file: resp.file, serial: resp.serial, syncError: resp.syncError };
               const spec = mapSendOutcome(outcome);
-              showToastFn(spec.message, spec.isError, spec.details);
+              toasts.saved(spec.message, spec.isError, spec.details);
               forgetDraft(textarea);
               _doClose(onDismiss);
               // Sticky-picker UX: re-arm pick mode after a successful element Send
@@ -1235,7 +1237,7 @@ function _doElementSend(
                     if (chrome.runtime.lastError || !pick) {
                       restoreControls();
                       sendBtn.disabled = textarea.value.trim().length === 0;
-                      showToastFn('No folder chosen — note not saved. Drop again to pick one.', true);
+                      showToastFn('No folder chosen, so the note is not saved yet. Click Send to choose one.', true);
                       return;
                     }
                     if (pick.ok) {
@@ -1247,7 +1249,7 @@ function _doElementSend(
                       // User dismissed the dialog — retrying the pick is the fix.
                       restoreControls();
                       sendBtn.disabled = textarea.value.trim().length === 0;
-                      showToastFn('No folder chosen — note not saved. Drop again to pick one.', true);
+                      showToastFn('No folder chosen, so the note is not saved yet. Click Send to choose one.', true);
                     } else {
                       // Real host/native error — surface it (host not running, etc.).
                       restoreControls();

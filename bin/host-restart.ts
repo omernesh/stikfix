@@ -190,6 +190,17 @@ export async function otherRoots(root: string, ports = ALL_PORTS): Promise<strin
   return [...roots].sort();
 }
 
+/** The commands that end every host that is running, except the one of the Windows installer. */
+export async function stopCommands(ports = ALL_PORTS): Promise<string[]> {
+  const hosts = await Promise.all(ports.map(async (port) => ({ port, host: await probePort(port) })));
+  return hosts.flatMap(({ port, host }) => {
+    if (!host) return [];
+    const owner = findListener(port);
+    if (owner && hostKind(owner.command, host.root) === 'installer') return [];
+    return [stopCommand(port, owner?.pid)];
+  });
+}
+
 /** What init tells the user about it; null when there is nothing to say. */
 export function describeRestart(result: RestartResult, version: string, launcher: string): string[] | null {
   switch (result.kind) {

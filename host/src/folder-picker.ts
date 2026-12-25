@@ -85,10 +85,23 @@ export function buildPickerArgs(
 // pickFolder — invoke the OS dialog and return the chosen path
 // ---------------------------------------------------------------------------
 
+/** Trying again cannot help here, so the message says what does. */
+export class NoFolderDialogError extends Error {
+  constructor(reason: 'missing' | 'no-screen') {
+    super(
+      reason === 'missing'
+        ? 'stikfix cannot show a folder dialog, because zenity and kdialog are both missing. ' +
+            'Install one of them, for example with: sudo apt install zenity. Then try again.'
+        : 'stikfix cannot show a folder dialog, because it cannot reach your screen. ' +
+            'Start the browser again from your desktop, then try again.',
+    );
+  }
+}
+
 /**
  * Open a native OS folder-picker dialog and return the chosen absolute path,
- * or null if the user cancels, the dialog binary is not available, or the
- * timeout (120 s) is exceeded.
+ * or null if the user cancels or the timeout (120 s) is exceeded. Throws
+ * NoFolderDialogError on a Linux that cannot show one.
  *
  * Uses execFile (not exec) with a static argument array — T-09-01.
  * The returned path should be validated with isInsideDir before use.
@@ -139,28 +152,30 @@ export async function pickFolder(
   const kdialogResult = await tryLinuxPicker('kdialog', title);
   if (kdialogResult !== undefined) return kdialogResult;
 
-  // Headless fallback: return null (native host falls back to --root config)
-  return null;
+  throw new NoFolderDialogError('missing');
 }
 
 /**
  * Try a Linux folder-picker tool.
  * Returns the path string if successful, null if user cancelled,
- * undefined if the tool is not found.
+ * undefined if the tool is not found. Rejects if the tool cannot reach a screen.
  */
 function tryLinuxPicker(tool: 'zenity' | 'kdialog', title: string): Promise<string | null | undefined> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const args =
       tool === 'zenity'
         ? ['--file-selection', '--directory', `--title=${title}`]
         : ['--getexistingdirectory', '/home'];
 
-    execFile(tool, args, { timeout: 120_000 }, (err, stdout) => {
+    execFile(tool, args, { timeout: 120_000 }, (err, stdout, stderr) => {
       if (err) {
         // Distinguish "not found" (ENOENT) from "user cancelled" (non-zero exit)
         const e = err as NodeJS.ErrnoException;
         if (e.code === 'ENOENT') {
           resolve(undefined); // tool not installed — try next
+        } else if (/(open|connect to) display/i.test(stderr)) {
+          // zenity ends with 1 here, as for a cancel; only its message differs (GTK 3 and 4, Qt)
+          reject(new NoFolderDialogError('no-screen'));
         } else {
           resolve(null); // user cancelled or dialog error
         }

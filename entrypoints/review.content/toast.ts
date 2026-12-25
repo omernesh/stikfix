@@ -96,8 +96,3 @@ export function showToast(container: HTMLElement, msg: string, isError: boolean,
     }, msg.length > 60 ? 8000 : 3000); // long enough to read
   }
 }
-
-/** A new try: an error of the last one must not still stand there when the note is saved. */
-export function clearErrorToasts(inOurUi: HTMLElement): void {
-  (inOurUi.getRootNode() as ParentNode).querySelectorAll('.sfx-toast-error').forEach((toast) => toast.remove());
-}

@@ -23,7 +23,7 @@ import { createRoot, defaultRoot, savedRoot, VERSION } from '../host/src/config.
 import { STABLE_EXTENSION_ID, MANIFEST_PUBLIC_KEY } from '../host/src/extension-id.js';
 import { installExtension, removeExtension } from './extension-install.js';
 import { hostDir, installHost, removeHost } from './host-install.js';
-import { describeRestart, otherRoots, restartHost } from './host-restart.js';
+import { describeRestart, otherRoots, restartHost, stopCommands } from './host-restart.js';
 import { installReviewNotesSkill, removeReviewNotesSkill } from './skill-install.js';
 // esbuild inlines this file's text via `--loader:.md=text` (build:host-bin);
 // tsc sees it as `string` through the ambient `*.md` module decl (bin/md-text.d.ts).
@@ -43,6 +43,7 @@ const { values, positionals } = parseArgs({
     startup: { type: 'boolean' },
     'no-startup': { type: 'boolean' },
     'no-skill': { type: 'boolean' },
+    help: { type: 'boolean', short: 'h' },
   },
   strict: false,
 });
@@ -311,29 +312,24 @@ async function init(): Promise<void> {
   // ---------------------------------------------------------------------------
 
   console.log('');
-  console.log('stikfix: native host registered successfully.');
+  console.log('stikfix ' + VERSION + ' is installed.');
   console.log('');
-  console.log('  Extension ID: ' + extensionId);
-  console.log('  Root:         ' + root + (givenRoot === undefined ? '  (choose another with --root <dir>)' : ''));
-  console.log('  Notes dir:    ' + notesDir);
+  console.log('  Default folder: ' + root + (givenRoot === undefined ? '  (choose another with --root <dir>)' : ''));
+  console.log('                  Each site asks for its own project folder with the first note.');
   console.log('');
 
-  if (extensionId === STABLE_EXTENSION_ID) {
-    console.log('  Using stable extension ID (derived from the committed public key).');
-    console.log('  The manifest key in wxt.config.ts pins this ID across machines.');
-  } else {
-    console.log('  Using custom extension ID (override via --extension-id).');
+  if (rawExtId !== undefined) {
+    console.log('  Extension ID:   ' + extensionId + '  (from --extension-id)');
+    console.log('');
   }
-
-  console.log('');
-  console.log('--- Next steps (no terminal required after these) ---');
+  console.log('--- Next steps ---');
   console.log('');
   if (hostLines) {
     const [first, ...more] = hostLines;
     console.log('  1. ' + first);
     for (const line of more) console.log('     ' + line);
   } else {
-    console.log('  1. Start the host — double-click the desktop launcher:');
+    console.log('  1. Start the host, the small program that saves your notes:');
   }
 
   if (otherLines.length > 0) {
@@ -357,12 +353,12 @@ async function init(): Promise<void> {
     }
   } else if (process.platform === 'darwin') {
     const commandPath = launcherResult.written[0] ?? '';
-    console.log('       ' + commandPath);
-    console.log('       (Double-click in Finder, or drag to the Dock for quick access)');
+    console.log('       open "' + commandPath + '"');
+    console.log('       It opens a window. Keep it open while you use stikfix.');
   } else {
     const shPath = launcherResult.written.find((p) => p.endsWith('.sh')) ?? '';
-    console.log('       ' + shPath);
-    console.log('       (Or use the .desktop shortcut in your Applications menu)');
+    console.log('       Open "Stikfix Host" in your applications menu, or run: "' + shPath + '"');
+    console.log('       It opens a window. Keep it open while you use stikfix.');
   }
 
   console.log('');
@@ -384,8 +380,6 @@ async function init(): Promise<void> {
   console.log('');
   console.log('  3. Open your app, click the stikfix icon and "Enter Review Mode".');
   console.log('     Pairing happens by itself. If it did not, the popup says what to do.');
-  console.log('');
-  console.log('  Extension ID: ' + extensionId);
   console.log('');
 
   // Install the review-notes skill for Claude Code (user-level, all projects),
@@ -413,9 +407,11 @@ async function init(): Promise<void> {
 // uninstall subcommand
 // ---------------------------------------------------------------------------
 
-if (subcommand === 'init') {
+const wantsHelp = values.help === true || subcommand === 'help';
+
+if (subcommand === 'init' && !wantsHelp) {
   void init();
-} else if (subcommand === 'uninstall') {
+} else if (subcommand === 'uninstall' && !wantsHelp) {
   const browser: TargetBrowser = resolveBrowser(values['browser']);
 
   // Shared teardown (also used by the standalone exe's `uninstall` subcommand)
@@ -443,30 +439,43 @@ if (subcommand === 'init') {
     console.error('stikfix uninstall: could not remove ' + hostDir(homedir()) + ':', String(err));
   }
 
-  console.log('stikfix: native host unregistered. If the host is still running, stop it.');
-  console.log('  manifest removed');
-  console.log('  launcher files removed');
-  console.log('  startup entry removed');
-  console.log('  config removed');
+  console.log('stikfix is removed from this computer. Your notes stay where they are.');
+  console.log('  host, launcher, autostart and settings removed');
   console.log(
     skillRemoval.removed
       ? '  review-notes skill removed'
       : '  review-notes skill not present (nothing to remove)',
   );
   if (extensionRemoval.removed) {
-    console.log('  extension folder removed — also remove stikfix on chrome://extensions');
+    console.log('  extension folder removed');
   }
+  console.log('');
+  console.log('Still to do: remove stikfix on the extensions page of your browser.');
+  void stopCommands().then((commands) => {
+    if (commands.length === 0) return;
+    console.log('A host is still running. Stop it with:');
+    for (const command of commands) console.log('  ' + command);
+  });
 
 // ---------------------------------------------------------------------------
 // unknown subcommand
 // ---------------------------------------------------------------------------
 
 } else {
-  console.error('Usage: npx stikfix <init|uninstall> [--root <dir>] [--browser <chrome|firefox>] [--extension-id <id>] [--port <port>] [--no-skill]');
-  console.error('');
-  console.error('  init        Register the native host, write config, and install the review-notes skill');
-  console.error('  uninstall   Remove the native host manifest, launchers, config, and review-notes skill');
-  console.error('');
-  console.error('  --no-skill  (init) Skip installing the review-notes Claude Code skill');
-  process.exit(1);
+  (wantsHelp ? console.log : console.error)(`Usage: npx --yes stikfix@latest <init|uninstall> [options]
+
+  init        Install or update stikfix. Run it once per computer, from any folder
+  uninstall   Remove stikfix. Your notes stay
+
+Options for init:
+  --root <dir>              Default folder for notes (default: stikfix-notes in your home folder,
+                            on Windows in Documents)
+  --port <port>             Port of the host (default: the first free one from 39240)
+  --startup, --no-startup   Windows: start the host when you sign in, or not
+  --no-skill                Do not install the review-notes skill for Claude Code
+  --extension-id <id>       ID of an extension you built yourself
+
+Option for both:
+  --browser <name>          chrome (also covers Edge; default) or firefox`);
+  process.exit(wantsHelp ? 0 : 1);
 }

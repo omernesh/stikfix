@@ -278,7 +278,14 @@ async function rememberAskedTab(): Promise<void> {
 async function enterAfterAllow(): Promise<void> {
   const asked = (await chrome.storage.session.get(ASKED_TAB))[ASKED_TAB] as { id: number; at: number } | undefined;
   await chrome.storage.session.remove(ASKED_TAB);
-  if (asked && Date.now() - asked.at < ASKED_MS) await handleEnterReview(asked.id);
+  if (!asked || Date.now() - asked.at >= ASKED_MS) return;
+  try {
+    await handleEnterReview(asked.id);
+  } catch (err) {
+    // No extension may touch this page. The popup says so, and is the only place that can.
+    await chrome.action.openPopup?.();
+    throw err;
+  }
 }
 
 async function handleExitReview(tabId: number): Promise<ExitReviewResponse> {
@@ -1078,7 +1085,7 @@ async function handlePickFolder(
 
         // CASE 3: not a valid FOLDER_PICKED frame, or empty/null folder → the
         // user dismissed the dialog (or the pick was invalid). This IS a cancel,
-        // so flag it (`cancelled: true`) — UI shows "drop again to pick one".
+        // so flag it (`cancelled: true`) — UI says to click Send again.
         if (!r || r.type !== 'FOLDER_PICKED' || typeof r.folder !== 'string' || r.folder.length === 0) {
           resolve({ ok: false, error: 'No folder selected', cancelled: true });
           return;
