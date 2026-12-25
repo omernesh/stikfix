@@ -5,6 +5,8 @@ on:
     inputs:
       run: { description: Run with the build, required: true }
       name: { description: Artifact, required: true }
+      browser: { description: chrome or edge; empty for the whole walk, required: false }
+      mode: { description: blocked for a browser page, required: false }
 permissions:
   contents: read
   actions: read
@@ -19,12 +21,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ inputs.run }}
           NAME: ${{ inputs.name }}
+          BROWSER: ${{ inputs.browser }}
+          MODE: ${{ inputs.mode }}
         run: |
           gh run download $env:RUN -n $env:NAME --dir C:\build
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "resolution: $_" }
           New-Item -ItemType Directory C:\walk | Out-Null; Copy-Item walk\* C:\walk; Set-Location C:\walk
           npm init -y | Out-Null; npm i playwright-core@1.56.1 --no-audit --no-fund
-          node walk.cjs (Get-ChildItem C:\build\*.exe).FullName
+          if ($env:BROWSER) { node allow.cjs (Get-ChildItem C:\build\*.exe).FullName $env:BROWSER $env:MODE } else { node walk.cjs (Get-ChildItem C:\build\*.exe).FullName }
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
