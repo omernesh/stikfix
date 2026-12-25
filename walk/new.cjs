@@ -30,7 +30,7 @@ async function openChrome(url) {
   for (let i = 0; i < 60; i++) { try { browser = await chromium.connectOverCDP('http://127.0.0.1:9222'); break; } catch { await sleep(500); } }
   ctx = browser.contexts()[0]; await sleep(2000);
 }
-async function closeChrome() { // like clicking the X
+async function closeChrome() { if (!browser) return; // like clicking the X
   await ui('front', { win: 'Google Chrome', max: true }).catch(() => {}); await ui('keys', { keys: '%{F4}' }); await sleep(3000);
   try { await browser.close(); } catch {} 
   log('   chrome still running:', execSync('tasklist /FI "IMAGENAME eq chrome.exe"').toString().includes('chrome.exe'));
