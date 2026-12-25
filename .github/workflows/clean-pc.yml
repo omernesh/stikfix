@@ -1,21 +1,33 @@
-# Throwaway: tests the published version on a fresh Windows. Never merge.
+# Throwaway: tries both git options in a real browser on Windows. Never merge.
 name: Clean PC
 on:
   push:
     branches: [claude/wizardly-cerf-ts79jn-clean-pc]
 permissions:
   contents: read
-  actions: read
 jobs:
   test:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          while ((gh api repos/omernesh/stikfix/actions/runs/51802732964 --jq .status) -ne 'completed') { Start-Sleep 10 }
-          gh run download 51802732964 -R omernesh/stikfix -D C:\new
-          ./walk/onedrive.ps1 -New (Get-ChildItem C:\new -Recurse -Filter stikfix-setup-1.10.2.exe).FullName
+        with:
+          path: test
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: 07fe17d6f02f75da5f7876350e498c4012f79198
+          path: stikfix
+      - run: npm ci && npm run build
+        shell: cmd
+        working-directory: stikfix
+      - run: npm init -y && npm i playwright@1.56.1 && npx playwright install chromium
+        shell: cmd
+        working-directory: test/walk
+      - run: node both.cjs ../../stikfix
+        shell: cmd
+        working-directory: test/walk
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: shots
+          path: test/walk/shots
