@@ -28,6 +28,7 @@ import { buildContextSummary } from '../../lib/element-context.js';
 import type { ElementContext } from '../../lib/types.js';
 import { enterMarqueeMode } from './marquee.js';
 import { enterDrawMode } from './draw.js';
+import { clearErrorToasts } from './toast.js';
 import { mapSendOutcome } from '../../lib/error-toast.js';
 import type { SendOutcome } from '../../lib/error-toast.js';
 import { exceedsBodyCap } from '../../lib/payload-size.js';
@@ -160,6 +161,12 @@ function hasContent(textarea: HTMLTextAreaElement, thumbnails: ThumbnailEntry[])
   return textarea.value.trim() !== '' || thumbnails.length > 0;
 }
 
+/** An app changed the address under the open note: a reload looks for its draft there. */
+export function moveDraftHere(): void {
+  const textarea = activeCard?.querySelector<HTMLTextAreaElement>('#sfx-card-textarea');
+  if (textarea) keepers.get(textarea)?.changed();
+}
+
 export const DRAFT_KEPT = 'Your unsent note is kept. Press + to continue it.';
 
 /** Make room for another card. Returns true when an unsent note was put aside. */
@@ -193,7 +200,7 @@ export function openCard(
   container: HTMLElement,
   tabId: number,
   onDismiss: () => void,
-  showToastFn: (msg: string, isError: boolean) => void,
+  showToastFn: (msg: string, isError: boolean, details?: string) => void,
   onSent?: () => void,
   draft?: Draft
 ): void {
@@ -240,8 +247,8 @@ export function openCard(
   // Camera button — CAM-01 (last child; margin-left:auto pushes it right)
   const camBtn = document.createElement('button');
   camBtn.className = 'sfx-cam-btn';
-  camBtn.setAttribute('aria-label', 'Capture region');
-  camBtn.title = 'Add a screenshot of part of the page';
+  camBtn.setAttribute('aria-label', 'Add a screenshot');
+  camBtn.title = 'Add a screenshot of the page, or of a part of it';
   camBtn.textContent = '📷';
   header.appendChild(camBtn);
 
@@ -266,6 +273,7 @@ export function openCard(
   const textarea = document.createElement('textarea');
   textarea.id = 'sfx-card-textarea';
   textarea.setAttribute('placeholder', 'Type your note…');
+  textarea.setAttribute('aria-label', 'Your note');
   body.appendChild(textarea);
 
   // Thumbnail strip (CAM-05) — hidden until first capture
@@ -412,7 +420,7 @@ export function openCard(
   // -------------------------------------------------------------------------
   // Keyboard: Esc → close, keep the draft; Ctrl+Enter (or Cmd+Enter) → send if enabled
   // -------------------------------------------------------------------------
-  textarea.addEventListener('keydown', (e: KeyboardEvent) => {
+  card.addEventListener('keydown', (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
       e.preventDefault();
       if (textarea.readOnly) return; // being sent
@@ -544,9 +552,10 @@ function _doSend(
   tabId: number,
   thumbnails: ThumbnailEntry[],
   onDismiss: () => void,
-  showToastFn: (msg: string, isError: boolean) => void,
+  showToastFn: (msg: string, isError: boolean, details?: string) => void,
   onSent?: () => void
 ): void {
+  clearErrorToasts(sendBtn);
   sendBtn.disabled = true;
   sendBtn.textContent = 'Sending…';
   cancelBtn.disabled = true;
@@ -619,7 +628,7 @@ function _doSend(
           if (resp.ok) {
             const outcome: SendOutcome = { kind: 'ok', file: resp.file, serial: resp.serial, syncError: resp.syncError };
             const spec = mapSendOutcome(outcome);
-            showToastFn(spec.message, spec.isError);
+            showToastFn(spec.message, spec.isError, spec.details);
             forgetDraft(textarea);
             _doClose(onDismiss);
             // Phase 6: notify after-Send hook (pin re-fetch) — called AFTER dismiss
@@ -719,7 +728,7 @@ export function openElementCard(
   tabId: number,
   elementCtx: ElementContext,
   onDismiss: () => void,
-  showToastFn: (msg: string, isError: boolean) => void,
+  showToastFn: (msg: string, isError: boolean, details?: string) => void,
   onSent?: () => void,
   onDiscard?: () => void,
   draft?: Draft
@@ -764,8 +773,8 @@ export function openElementCard(
   // Camera button — CAM-01 (last child; margin-left:auto pushes it right)
   const camBtn = document.createElement('button');
   camBtn.className = 'sfx-cam-btn';
-  camBtn.setAttribute('aria-label', 'Capture region');
-  camBtn.title = 'Add a screenshot of part of the page';
+  camBtn.setAttribute('aria-label', 'Add a screenshot');
+  camBtn.title = 'Add a screenshot of the page, or of a part of it';
   camBtn.textContent = '📷';
   header.appendChild(camBtn);
 
@@ -803,6 +812,7 @@ export function openElementCard(
   const textarea = document.createElement('textarea');
   textarea.id = 'sfx-card-textarea';
   textarea.setAttribute('placeholder', 'Type your note…');
+  textarea.setAttribute('aria-label', 'Your note');
   body.appendChild(textarea);
 
   // Thumbnail strip (CAM-05) — hidden until first region capture
@@ -950,7 +960,7 @@ export function openElementCard(
   // -------------------------------------------------------------------------
   // Keyboard: Esc → close, keep the draft; Ctrl+Enter / Cmd+Enter → send if enabled
   // -------------------------------------------------------------------------
-  textarea.addEventListener('keydown', (e: KeyboardEvent) => {
+  card.addEventListener('keydown', (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
       e.preventDefault();
       if (textarea.readOnly) return; // being sent
@@ -1051,10 +1061,11 @@ function _doElementSend(
   container: HTMLElement,
   thumbnails: ThumbnailEntry[],
   onDismiss: () => void,
-  showToastFn: (msg: string, isError: boolean) => void,
+  showToastFn: (msg: string, isError: boolean, details?: string) => void,
   onSent?: () => void
 ): void {
   // Step 1: disable controls
+  clearErrorToasts(sendBtn);
   sendBtn.disabled = true;
   sendBtn.textContent = 'Sending…';
   discardBtn.disabled = true;
@@ -1201,7 +1212,7 @@ function _doElementSend(
             if (resp.ok) {
               const outcome: SendOutcome = { kind: 'ok', file: resp.file, serial: resp.serial, syncError: resp.syncError };
               const spec = mapSendOutcome(outcome);
-              showToastFn(spec.message, spec.isError);
+              showToastFn(spec.message, spec.isError, spec.details);
               forgetDraft(textarea);
               _doClose(onDismiss);
               // Sticky-picker UX: re-arm pick mode after a successful element Send

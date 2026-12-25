@@ -19,6 +19,7 @@
 import { SFX_MSG, SFX_LIST_RECENT, SFX_START_HOST, isLaunchable } from '../../lib/types.js';
 import type { HostEntry, MsgPairNative, MsgListRecent, MsgStartHost, RecentProject, MsgListRecentResponse } from '../../lib/types.js';
 import { sfxPrefs, loadGitSync } from '../../lib/storage.js';
+import { explainSyncError } from '../../lib/git-error.js';
 import { gitSyncEnabled, withGitSync } from '../../lib/git-sync-prefs.js';
 import { hostRoot } from '../../lib/host-match.js';
 import { connectHelp, startFailedHelp, type ConnectHelp, type ConnectState } from '../../lib/connect-help.js';
@@ -35,6 +36,7 @@ const toggleErrorEl = document.getElementById('sfx-toggle-error') as HTMLElement
 const hintsCheckbox = document.getElementById('sfx-hints-checkbox') as HTMLInputElement;
 const gitsyncCheckbox = document.getElementById('sfx-gitsync-checkbox') as HTMLInputElement;
 const gitsyncHintEl = document.getElementById('sfx-gitsync-hint') as HTMLElement;
+const gitsyncDetailsEl = document.getElementById('sfx-gitsync-details') as HTMLDetailsElement;
 const routingLineEl = document.getElementById('sfx-routing-line')!;
 
 // Recent projects section
@@ -217,8 +219,11 @@ async function renderRecent(): Promise<void> {
     }
 
     // Row
-    const row = el('div');
+    const row = el('button');
+    row.type = 'button';
     row.className = 'sfx-recent-row';
+    row.setAttribute('aria-label', `${project.name}, ${isLive ? 'running' : launchable ? 'stopped. Start it' : 'stopped'}`);
+    row.disabled = !launchable;
     if (!launchable) {
       row.classList.add('sfx-recent-row--disabled');
       row.setAttribute('title', 'No project root — cannot launch');
@@ -246,7 +251,7 @@ async function renderRecent(): Promise<void> {
  * the host list and the recent list on success, or shows inline error on failure.
  */
 async function doQuickConnect(
-  row: HTMLDivElement,
+  row: HTMLButtonElement,
   dot: HTMLSpanElement,
   infoCol: HTMLDivElement,
   project: RecentProject & { root: string },
@@ -295,6 +300,7 @@ async function doQuickConnect(
 
     const errorEl = el('span');
     errorEl.className = 'sfx-recent-error';
+    errorEl.setAttribute('role', 'alert');
     errorEl.textContent = resp?.error ?? 'Connection failed';
     infoCol.appendChild(errorEl);
   }
@@ -469,10 +475,13 @@ let activeProject: ActiveProject | null = null;
 function hideGitSyncHint(): void {
   gitsyncHintEl.hidden = true;
   gitsyncHintEl.textContent = '';
+  gitsyncDetailsEl.hidden = true;
   gitsyncHintEl.classList.remove('sfx-gitsync-hint--error');
 }
 
-function showGitSyncHint(text: string, isError: boolean): void {
+function showGitSyncHint(text: string, isError: boolean, details = ''): void {
+  gitsyncDetailsEl.hidden = !details;
+  gitsyncDetailsEl.querySelector('p')!.textContent = details;
   gitsyncHintEl.textContent = text;
   gitsyncHintEl.hidden = false;
   gitsyncHintEl.classList.toggle('sfx-gitsync-hint--error', isError);
@@ -519,10 +528,8 @@ async function probeGitStatus(project: ActiveProject): Promise<void> {
   if (resp.privateFilesWarning) {
     showGitSyncHint(resp.privateFilesWarning, true);
   } else if (resp.gitSyncStatus && resp.gitSyncStatus.ok === false) {
-    showGitSyncHint(
-      'Last sync failed' + (resp.gitSyncStatus.error ? ': ' + resp.gitSyncStatus.error : ''),
-      true
-    );
+    const { text, details } = explainSyncError(resp.gitSyncStatus.error ?? '');
+    showGitSyncHint(`The last sync failed. ${text}`, true, details);
   } else {
     hideGitSyncHint();
   }
@@ -629,6 +636,9 @@ reviewBtn.addEventListener('click', async () => {
   // ── ENTER branch ───────────────────────────────────────────────────────────
   // STEP 1: permission request — MUST be the FIRST awaited call (user gesture).
   // DO NOT insert any chrome.storage or chrome.tabs call before this line.
+  // Chrome closes this popup while it asks, so the background carries on after "Allow".
+  // Not awaited, or the click would no longer count for the request.
+  void chrome.runtime.sendMessage({ type: SFX_MSG.ENTER_ON_ALLOW }).catch(() => undefined);
   let granted: boolean;
   try {
     granted = await chrome.permissions.request({

@@ -25,6 +25,8 @@ import { createDraftKeeper, draftPlace, dropDrafts, editToRestore, newRequestId 
 import { SFX_LIST_ANNOTATIONS, SFX_EDIT_ANNOTATION, SFX_DELETE_ANNOTATION, SFX_GET_SCREENSHOT } from '../../lib/types.js';
 import type { MsgEditAnnotation } from '../../lib/types.js';
 import { computePinPosition } from '../../lib/pin-position.js';
+import { noteName } from '../../lib/note-name.js';
+import { focusOn } from './focus.js';
 import { mapSendOutcome } from '../../lib/error-toast.js';
 
 // ---------------------------------------------------------------------------
@@ -201,7 +203,7 @@ export async function mountPins(
     // Wire hover preview show/hide
     const preview = pinEl.querySelector<HTMLElement>('.sfx-pin-preview');
     if (preview) {
-      pinEl.addEventListener('mouseenter', () => {
+      const show = () => {
         // Show first so the box has measurable dimensions, then place it adjacent
         // to the pin and clamp into the viewport (8px margin) so it never sits
         // behind the glyph or clips off the left/right edge.
@@ -218,10 +220,16 @@ export async function mountPins(
         if (top < 8) top = pinRect.bottom + 6;
         preview.style.left = `${left}px`;
         preview.style.top = `${top}px`;
-      });
-      pinEl.addEventListener('mouseleave', () => {
+      };
+      const hide = () => {
         preview.style.display = 'none';
+      };
+      pinEl.addEventListener('mouseenter', show);
+      pinEl.addEventListener('mouseleave', hide);
+      pinEl.addEventListener('focus', () => {
+        if (pinEl.matches(':focus-visible')) show();
       });
+      pinEl.addEventListener('blur', hide);
     }
 
     // Wire click → open pin card
@@ -332,7 +340,9 @@ export function openPinCard(
   card.id = 'sfx-card';
   card.className = isElement ? 'sfx-card-element sfx-card-pin' : 'sfx-card-pin';
   card.setAttribute('role', 'dialog');
-  card.setAttribute('aria-label', isElement ? 'Element note' : 'Free note');
+  card.dataset.serial = data.serial;
+  card.tabIndex = -1;
+  card.setAttribute('aria-label', noteName(data));
   card.setAttribute('aria-modal', 'false');
 
   // --- Header ---
@@ -438,6 +448,8 @@ export function openPinCard(
     }
   };
   document.addEventListener('keydown', onKeyDown);
+  card.addEventListener('keydown', onKeyDown); // from inside, keys never reach the page
+  focusOn(card);
 
   // --- Close button ---
   closeBtn.addEventListener('click', () => {
@@ -467,6 +479,7 @@ export function openPinCard(
     footer.appendChild(confirmText);
     footer.appendChild(confirmBtn);
     footer.appendChild(keepBtn);
+    keepBtn.focus();
 
     // Keep → restore original footer
     keepBtn.addEventListener('click', () => {
@@ -474,6 +487,7 @@ export function openPinCard(
       footer.appendChild(editBtn);
       footer.appendChild(deleteBtn);
       footer.appendChild(closeBtn);
+      deleteBtn.focus();
     });
 
     // Confirm delete → SW relay DELETE
@@ -522,6 +536,7 @@ export function openPinCard(
     const textarea = document.createElement('textarea');
     textarea.id = 'sfx-card-textarea';
     textarea.setAttribute('placeholder', 'Type your note…');
+    textarea.setAttribute('aria-label', 'Your note');
     textarea.value = data.text;
     body.appendChild(textarea);
 
@@ -683,8 +698,10 @@ export function openPinCard(
  * Uses createElement/textContent — INVARIANT C / T-06-05.
  */
 function _buildPinElement(data: PinDescriptor): HTMLElement {
-  const pin = document.createElement('div');
+  const pin = document.createElement('button');
   pin.className = 'sfx-pin';
+  pin.dataset.serial = data.serial;
+  pin.setAttribute('aria-label', noteName(data));
 
   // Mode color class (free = amber, element = blue)
   if (data.mode === 'element') {
@@ -970,6 +987,8 @@ function _updatePinAfterEdit(serial: string, newText: string, status: string): v
   // Update data
   entry.data.text = newText;
   entry.data.status = status;
+
+  entry.pin.setAttribute('aria-label', noteName(entry.data));
 
   // Update dot — unread = red (remove flagged/resolved/read classes)
   if (status === 'unread') {

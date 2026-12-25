@@ -83,6 +83,8 @@ export interface StorageState {
 export const SFX_MSG = {
   ENTER_REVIEW: 'SFX_ENTER_REVIEW',
   EXIT_REVIEW: 'SFX_EXIT_REVIEW',
+  // The popup is about to ask for the page permission, which closes the popup.
+  ENTER_ON_ALLOW: 'SFX_ENTER_ON_ALLOW',
   GET_ROUTE: 'SFX_GET_ROUTE',
   SEND_ANNOTATION: 'SFX_SEND_ANNOTATION',
   REFRESH_HOSTS: 'SFX_REFRESH_HOSTS',
@@ -97,6 +99,8 @@ export const SFX_MSG = {
   // changeInfo.url, no document reload) on a review-mode tab and notifies the
   // live content script so it can re-scope pins + chip route to the new URL.
   URL_CHANGED: 'SFX_URL_CHANGED',
+  // The keyboard shortcut: put the focus on the toolbar of the page.
+  FOCUS_TOOLBAR: 'SFX_FOCUS_TOOLBAR',
   // The popup asks for the update state; it also starts a check.
   GET_UPDATE: 'SFX_GET_UPDATE',
 } as const;
@@ -195,6 +199,10 @@ export interface MsgEnterReview {
   origin: string;
 }
 
+export interface MsgEnterOnAllow {
+  type: typeof SFX_MSG.ENTER_ON_ALLOW;
+}
+
 export interface MsgExitReview {
   type: typeof SFX_MSG.EXIT_REVIEW;
   tabId: number;
@@ -240,6 +248,7 @@ export interface MsgPickFolder {
 /** Discriminated union of all messages the SW handles */
 export type SfxMessage =
   | MsgEnterReview
+  | MsgEnterOnAllow
   | MsgExitReview
   | MsgGetRoute
   | MsgSendAnnotation

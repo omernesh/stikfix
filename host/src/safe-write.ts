@@ -3,7 +3,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { link, open, rename, rm, writeFile } from 'node:fs/promises';
+import { link, open, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
 const RENAME_TRIES = 5;
@@ -13,6 +13,21 @@ const codeOf = (err: unknown): string | undefined => (err as NodeJS.ErrnoExcepti
 
 /** The name neither ends in .md nor starts with a serial, so it is never taken for a note. */
 const tempFor = (path: string) => join(dirname(path), `.${basename(path)}.${randomUUID()}.tmp`);
+
+/** Only our own: notes start with a number, our other files with .stikfix-. */
+const TEMP_NAME = /^\.(\d|\.stikfix-).*\.[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp$/;
+/** Younger ones may belong to a host on another computer that shares the folder. */
+const TEMP_MAX_AGE_MS = 60_000;
+
+/** Delete the unfinished files that a host left behind when it was ended in the middle. */
+export async function removeLeftovers(dir: string, now = Date.now()): Promise<void> {
+  for (const name of await readdir(dir).catch(() => [])) {
+    if (!TEMP_NAME.test(name)) continue;
+    const path = join(dir, name);
+    const info = await stat(path).catch(() => null);
+    if (info?.isFile() && now - info.mtimeMs > TEMP_MAX_AGE_MS) await rm(path, { force: true }).catch(() => undefined);
+  }
+}
 
 /**
  * Write a file that must not exist yet. It gets its name only once it is complete, so a host

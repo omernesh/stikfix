@@ -14,7 +14,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { readFileSync, readdirSync, readlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { PORT_RANGE_END, PORT_RANGE_START } from '../host/src/bind.js';
-import { probeExistingHost, probePort, type RunningHost } from '../host/src/probe.js';
+import { isSameFolder, probeExistingHost, probePort, type RunningHost } from '../host/src/probe.js';
 
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
@@ -25,10 +25,15 @@ export function hostKind(command: string, root: string, plat: NodeJS.Platform = 
   const parts = /^(.*?)"?\s+(serve\s+)?--root\s+(.+?)(?:\s+--port\s+\d+)?\s*$/s.exec(command);
   if (!parts) return 'unknown';
   const [, program, serve, folder] = parts;
-  const same = (path: string) => (plat === 'win32' ? resolve(path).toLowerCase() : resolve(path));
-  if (same(folder.replace(/^"(.*)"$/s, '$1')) !== same(root)) return 'unknown';
+  if (!isSameFolder(folder.replace(/^"(.*)"$/s, '$1'), root, plat)) return 'unknown';
   if (serve) return /[\\/]stikfix-host\.exe$/i.test(program) ? 'installer' : 'unknown';
   return /[\\/](stikfix-host\.cjs|dist[\\/]host[\\/]src[\\/]index\.js)$/.test(program) ? 'npx' : 'unknown';
+}
+
+/** The port that a host was told to use. Without one it takes the first that is free. */
+export function fixedPort(command: string): number | undefined {
+  const found = /\s--port\s+(\d+)\s*$/.exec(command);
+  return found ? Number(found[1]) : undefined;
 }
 
 /** The process that listens on 127.0.0.1:port, or null if the system does not tell. */
@@ -126,8 +131,8 @@ export type RestartResult =
   | { kind: 'current'; version: string }
   | { kind: 'restarted'; from: string; port: number }
   | { kind: 'installer'; from: string }
-  | { kind: 'not-stopped'; from: string; reason: string; command: string }
-  | { kind: 'not-started'; from: string };
+  | { kind: 'not-stopped'; from: string; reason: string; command: string; fixedPort?: number }
+  | { kind: 'not-started'; from: string; fixedPort?: number };
 
 export async function restartHost(opts: {
   root: string;
@@ -143,8 +148,10 @@ export async function restartHost(opts: {
   const from = old.version ?? 'an older version';
 
   const owner = findListener(old.port);
+  const port = opts.port ?? (owner ? fixedPort(owner.command) : undefined);
+  const fixed = port === undefined ? {} : { fixedPort: port };
   const notStopped = (reason: string): RestartResult => ({
-    kind: 'not-stopped', from, reason, command: stopCommand(old.port, owner?.pid),
+    kind: 'not-stopped', from, reason, ...fixed, command: stopCommand(old.port, owner?.pid),
   });
   if (!owner) return notStopped('its process could not be found');
   const kind = hostKind(owner.command, root);
@@ -165,13 +172,13 @@ export async function restartHost(opts: {
     return notStopped('it did not react');
   }
 
-  const args = [opts.hostEntry, '--root', root, ...(opts.port !== undefined ? ['--port', String(opts.port)] : [])];
+  const args = [opts.hostEntry, '--root', root, ...(port !== undefined ? ['--port', String(port)] : [])];
   const child = spawn(opts.nodePath, args, { detached: true, stdio: 'ignore', windowsHide: true });
   child.on('error', () => undefined); // reported below: it does not answer
   child.unref();
   let started: RunningHost | null = null;
   await until(async () => (started = await runningHost(root)) !== null, 15_000);
-  return started ? { kind: 'restarted', from, port: (started as RunningHost).port } : { kind: 'not-started', from };
+  return started ? { kind: 'restarted', from, port: (started as RunningHost).port } : { kind: 'not-started', from, ...fixed };
 }
 
 const ALL_PORTS = Array.from({ length: PORT_RANGE_END - PORT_RANGE_START + 1 }, (_, i) => PORT_RANGE_START + i);
@@ -179,8 +186,7 @@ const ALL_PORTS = Array.from({ length: PORT_RANGE_END - PORT_RANGE_START + 1 }, 
 /** The folders of all other hosts that are running: each project can have its own. */
 export async function otherRoots(root: string, ports = ALL_PORTS): Promise<string[]> {
   const hosts = await Promise.all(ports.map((port) => probePort(port)));
-  const roots = new Set(hosts.flatMap((host) => (host ? [resolve(host.root)] : [])));
-  roots.delete(resolve(root));
+  const roots = new Set(hosts.flatMap((host) => (host && !isSameFolder(host.root, root) ? [resolve(host.root)] : [])));
   return [...roots].sort();
 }
 

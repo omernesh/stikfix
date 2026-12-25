@@ -128,10 +128,10 @@ describe('relayFetchWithRepair', () => {
     assert.deepStrictEqual(w.pairedWith, []);
   });
 
-  test('no live host: rejects with a visible "Host unreachable"', async () => {
+  test('no live host: rejects with a visible next step', async () => {
     const w = world([]);
-    await assert.rejects(relayFetchWithRepair(entry('a', 39240, '/p/a', 't'), POST, w.deps), /Host unreachable/);
-    await assert.rejects(relayFetchWithRepair(entry('a', 0, '/p/a', 't'), POST, w.deps), /Host unreachable/);
+    await assert.rejects(relayFetchWithRepair(entry('a', 39240, '/p/a', 't'), POST, w.deps), /host is not running\. Click the stikfix icon/);
+    await assert.rejects(relayFetchWithRepair(entry('a', 0, '/p/a', 't'), POST, w.deps), /host is not running\. Click the stikfix icon/);
   });
 
   test('re-pairing failure surfaces the native host error', async () => {

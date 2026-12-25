@@ -96,7 +96,7 @@ describe('git-sync', () => {
     assert.ok(calls.every((c) => c.file === 'git'));
     assert.deepEqual(calls[0].args, ['rev-parse', '--is-inside-work-tree']);
     assert.deepEqual(writes(calls).map((c) => c.args), [
-      ['add', '--', notesDir],
+      ['add', '--', notesDir, ':(exclude,glob)**/.*.tmp'],
       ['commit', '-m', 'stikfix: note 0007', '--', notesDir],
       ['push', 'origin', 'headsha:refs/heads/main'],
     ]);

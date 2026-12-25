@@ -10,6 +10,7 @@
  * D-01 / D-01a: single source of truth for Send toast strings.
  */
 
+import { explainSyncError } from './git-error.js';
 import { basenameOf, rootFromNotesDir } from './path-utils.js';
 
 // ---------------------------------------------------------------------------
@@ -33,11 +34,13 @@ export type SendOutcome =
 
 /**
  * Toast display descriptor returned by mapSendOutcome.
- * The content script calls showToast(container, spec.message, spec.isError).
+ * The content script calls showToast(container, spec.message, spec.isError, spec.details).
  */
 export interface ToastSpec {
   message: string;
   isError: boolean;
+  /** Shown only when the user opens "Details". */
+  details?: string;
 }
 
 /** The folder that holds `notes/`, which is the project the agent works in. */
@@ -73,9 +76,11 @@ export function mapSendOutcome(o: SendOutcome): ToastSpec {
   switch (o.kind) {
     case 'ok':
       if (o.syncError) {
+        const { text, details } = explainSyncError(o.syncError);
         return {
-          message: `Note saved on this computer, but git sync is failing: ${o.syncError.slice(0, 200)}`,
+          message: `Note saved on this computer, but git sync is failing. ${text}`,
           isError: true,
+          ...(details ? { details } : {}),
         };
       }
       return {

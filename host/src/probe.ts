@@ -17,6 +17,12 @@ export interface RunningHost {
   version?: string;
 }
 
+/** Windows takes C:\Notes and c:\notes for the same folder. */
+export function isSameFolder(a: string, b: string, plat: NodeJS.Platform = process.platform): boolean {
+  const same = (path: string) => (plat === 'win32' ? resolvePath(path).toLowerCase() : resolvePath(path));
+  return same(a) === same(b);
+}
+
 /**
  * Probe an existing host instance on the given port.
  *
@@ -27,7 +33,7 @@ export interface RunningHost {
  */
 export async function probeExistingHost(root: string, port: number): Promise<RunningHost | null> {
   const host = await probePort(port);
-  if (!host || resolvePath(host.root) !== resolvePath(root)) return null;
+  if (!host || !isSameFolder(host.root, root)) return null;
   return host.version === undefined ? { port } : { port, version: host.version };
 }
 

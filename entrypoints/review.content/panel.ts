@@ -12,7 +12,9 @@
 import './panel.css';
 import { SFX_LIST_ANNOTATIONS, SFX_DELETE_ANNOTATION } from '../../lib/types.js';
 import { isTestNote, TEST_NOTE_TEXT } from '../../lib/test-notes.js';
-import { scrollToPinBySerial } from './pin.js';
+import { noteName } from '../../lib/note-name.js';
+import { focusNext } from './focus.js';
+import { openPinCard, scrollToPinBySerial } from './pin.js';
 
 // PinDescriptor shape returned by the SW relay
 interface PinDescriptor {
@@ -46,6 +48,8 @@ let _pins: PinDescriptor[] = [];
 let _countEl: HTMLSpanElement | null = null;
 let _listEl: HTMLDivElement | null = null;
 let _testNotesEl: HTMLDivElement | null = null;
+/** Serials of the test notes in that box. */
+let _offered = new Set<string>();
 let _searchInput: HTMLInputElement | null = null;
 let _filterBtns: Map<FilterStatus, HTMLButtonElement> = new Map();
 let _scopeToggle: HTMLInputElement | null = null;
@@ -66,8 +70,13 @@ export function mountPanel(
   // Outer panel card
   const panel = document.createElement('div');
   panel.className = 'sfx-panel';
-  panel.setAttribute('aria-label', 'Notes panel');
+  panel.setAttribute('aria-label', 'Notes');
   panel.setAttribute('role', 'dialog');
+  panel.tabIndex = -1;
+  // Not from the search field, where Esc clears the text first.
+  panel.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !(e.target === _searchInput && _searchText)) togglePanel();
+  });
   panel.style.display = 'none'; // hidden by default
   _panelEl = panel;
 
@@ -277,10 +286,13 @@ export function togglePanel(): void {
   if (!_panelEl) return;
   if (_open) {
     _open = false;
+    const hadFocus = _panelEl.contains((_panelEl.getRootNode() as ShadowRoot).activeElement);
     _panelEl.style.display = 'none';
+    if (hadFocus) focusNext(_container?.querySelector<HTMLElement>('.sfx-panel-btn'));
   } else {
     _open = true;
     _panelEl.style.display = '';
+    _panelEl.focus({ preventScroll: true });
     fetchAndRender();
     void offerTestNotes();
   }
@@ -307,6 +319,7 @@ export function teardownPanel(): void {
   _countEl = null;
   _listEl = null;
   _testNotesEl = null;
+  _offered = new Set();
   _searchInput = null;
   _filterBtns = new Map();
   _scopeToggle = null;
@@ -371,6 +384,17 @@ async function findTestNotes(): Promise<PinDescriptor[]> {
   return (resp.pins ?? []).filter(isTestNote);
 }
 
+/** The list below: every note but the test notes that the box above it already shows. */
+function listedPins(): PinDescriptor[] {
+  return _pins.filter((p) => !(_offered.has(p.serial) && isTestNote(p)));
+}
+
+function setOffered(notes: PinDescriptor[]): void {
+  _offered = new Set(notes.map((n) => n.serial));
+  updateFilterCounts();
+  renderList();
+}
+
 async function offerTestNotes(): Promise<void> {
   const box = _testNotesEl;
   if (!box) return;
@@ -382,6 +406,7 @@ async function offerTestNotes(): Promise<void> {
   }
   box.replaceChildren();
   box.hidden = notes.length === 0;
+  setOffered(notes);
   if (notes.length === 0) return;
 
   const count = notes.length === 1 ? '1 test note' : `${notes.length} test notes`;
@@ -436,7 +461,7 @@ async function deleteTestNotes(serials: string[]): Promise<void> {
 }
 
 function filteredPins(): PinDescriptor[] {
-  let result = _pins;
+  let result = listedPins();
 
   // Status filter. 'all' shows OPEN work only (status !== 'read'); the dedicated
   // 'read' chip shows archived notes; other chips match their status exactly.
@@ -461,13 +486,14 @@ function filteredPins(): PinDescriptor[] {
 }
 
 function updateFilterCounts(): void {
-  const openCount = _pins.filter(p => p.status !== 'read').length;
+  const pins = listedPins();
+  const openCount = pins.filter(p => p.status !== 'read').length;
   const counts: Record<FilterStatus, number> = {
     all: openCount,
-    unread: _pins.filter(p => p.status === 'unread').length,
-    flagged: _pins.filter(p => p.status === 'flagged').length,
-    resolved: _pins.filter(p => p.status === 'resolved').length,
-    read: _pins.filter(p => p.status === 'read').length,
+    unread: pins.filter(p => p.status === 'unread').length,
+    flagged: pins.filter(p => p.status === 'flagged').length,
+    resolved: pins.filter(p => p.status === 'resolved').length,
+    read: pins.filter(p => p.status === 'read').length,
   };
 
   for (const [key, btn] of _filterBtns) {
@@ -500,6 +526,7 @@ function renderList(): void {
     _listEl.removeChild(_listEl.firstChild);
   }
 
+  const pins = listedPins();
   const visible = filteredPins();
 
   if (visible.length === 0) {
@@ -509,11 +536,13 @@ function renderList(): void {
     // project would otherwise read as the misleading "No matches." — point the
     // user at the Read chip instead.
     const allArchived =
-      _filter === 'all' && _pins.length > 0 && _pins.every(p => p.status === 'read');
+      _filter === 'all' && pins.length > 0 && pins.every(p => p.status === 'read');
     empty.textContent = allArchived
       ? 'All notes archived — see the Read filter.'
-      : _pins.length === 0
-        ? 'No notes yet.'
+      : pins.length === 0
+        ? _pins.length === 0
+          ? 'No notes yet.'
+          : 'No other notes.'
         : 'No matches.';
     _listEl.appendChild(empty);
     return;
@@ -525,10 +554,13 @@ function renderList(): void {
 }
 
 function buildRow(pin: PinDescriptor): HTMLElement {
-  const row = document.createElement('div');
+  const item = document.createElement('div');
+  item.setAttribute('role', 'listitem');
+  const row = document.createElement('button');
   row.className = 'sfx-panel-row';
-  row.setAttribute('role', 'listitem');
-  row.setAttribute('tabindex', '0');
+  row.dataset.serial = pin.serial;
+  row.setAttribute('aria-label', noteName(pin));
+  item.appendChild(row);
 
   // Status dot
   const dot = document.createElement('span');
@@ -578,6 +610,7 @@ function buildRow(pin: PinDescriptor): HTMLElement {
       const pathEl = document.createElement('div');
       pathEl.className = 'sfx-panel-path';
       pathEl.textContent = noteUrl.hostname + noteUrl.pathname;
+      row.setAttribute('aria-label', `${noteName(pin)}. On ${pathEl.textContent}`);
       body.appendChild(pathEl);
     } catch {
       // malformed URL — skip path display
@@ -612,9 +645,10 @@ function buildRow(pin: PinDescriptor): HTMLElement {
         _toast?.(`Note #${pin.serial} is archived — no pin on this page`, false);
         return;
       }
-      // Close panel, scroll to pin
+      // Close the list, show where the note belongs, and open it.
       togglePanel();
       scrollToPinBySerial(pin.serial);
+      if (_container && _toast) openPinCard(_container, _tabId, pin, _toast);
     } else if (noteUrl !== null && (noteUrl.protocol === 'http:' || noteUrl.protocol === 'https:')) {
       // Navigate to the note's page (All-pages mode only) — http(s) only.
       window.location.href = noteUrl.href;
@@ -624,12 +658,6 @@ function buildRow(pin: PinDescriptor): HTMLElement {
   };
 
   row.addEventListener('click', handleActivate);
-  row.addEventListener('keydown', (e: KeyboardEvent) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      handleActivate();
-    }
-  });
 
-  return row;
+  return item;
 }

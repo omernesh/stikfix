@@ -14,7 +14,7 @@ import './styles.css'; // MUST be top-level for cssInjectionMode:'ui' to pick it
 import { mountChip, teardownChip, getTabId, refreshChipRoute } from './chip.js';
 import { mountFab } from './fab.js';
 import { mountHint, removeHint } from './hint.js';
-import { openCard, closeCard, openElementCard } from './card.js';
+import { openCard, closeCard, moveDraftHere, openElementCard } from './card.js';
 import { isCardActive } from './card-state.js';
 import { loadDraft } from './draft-area.js';
 import { draftPlace } from '../../lib/drafts.js';
@@ -24,6 +24,7 @@ import { SFX_MSG } from '../../lib/types.js';
 import type { ElementContext } from '../../lib/types.js';
 import { captureElementContext } from '../../lib/element-context.js';
 import { exitPickMode } from './picker.js';
+import { focusToolbar, keepFocus, stopKeepingFocus } from './focus.js';
 import { mountPins, teardownPins } from './pin.js';
 import { mountPanel, togglePanel, teardownPanel, refreshPanel } from './panel.js';
 import { startPinPolling, stopPinPolling } from './poll.js';
@@ -76,10 +77,12 @@ export default defineContentScript({
       isolateEvents: true,
 
       onMount(container: HTMLElement) {
+        keepFocus(container);
+
         // Shared toast adapter — defined ABOVE mountChip so it is in scope for
         // the picker handler (onPickerClick) passed as mountChip's 3rd arg (D-01/D-08)
-        const toast = (msg: string, isError: boolean) =>
-          showToast(container, msg, isError);
+        const toast = (msg: string, isError: boolean, details?: string) =>
+          showToast(container, msg, isError, details);
 
         // onMount-scoped mutable: holds the resolved tabId so the picker handler
         // (which is synchronously passed to mountChip) can close over it once resolved.
@@ -232,7 +235,10 @@ export default defineContentScript({
               refreshChipRoute(container);
             };
             const urlChangeListener = (msg: { type?: string }) => {
-              if (msg?.type === SFX_MSG.URL_CHANGED) pinRefresh?.();
+              if (msg?.type === SFX_MSG.FOCUS_TOOLBAR) focusToolbar(container);
+              if (msg?.type !== SFX_MSG.URL_CHANGED) return;
+              moveDraftHere();
+              pinRefresh?.();
             };
             chrome.runtime.onMessage.addListener(urlChangeListener);
             detachUrlListener = () =>
@@ -269,6 +275,7 @@ export default defineContentScript({
           // Phase C: tear down notes panel
           teardownPanel();
           removeHint();
+          stopKeepingFocus();
         }
       },
     }).catch((err: unknown) => {
