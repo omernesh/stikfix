@@ -11,7 +11,7 @@ function Files {
   $else = "$up\AppData", $env:ProgramData, $env:ProgramFiles, ${env:ProgramFiles(x86)}, "$env:PUBLIC" | ForEach-Object { Get-ChildItem $_ -Recurse -Force -Filter '*stikfix*' -ErrorAction SilentlyContinue }
   @($mine) + @($else) | ForEach-Object FullName | Sort-Object -Unique
 }
-function Reg { foreach ($h in 'HKCU\Software', 'HKLM\SOFTWARE') { reg query $h /f stikfix /s 2>$null | Where-Object { $_ -match 'stikfix|^HKEY' } } }
+function RegLines { foreach ($h in 'HKCU\Software', 'HKLM\SOFTWARE') { reg.exe query $h /f stikfix /s 2>$null | Where-Object { $_ -match 'stikfix|^HKEY' } } }
 function Status { foreach ($t in 1..20) { foreach ($p in 39240..39243) { try { $s = Invoke-RestMethod "http://127.0.0.1:$p/status" -TimeoutSec 1; $s | Add-Member port $p; return $s } catch { } }; Start-Sleep 1 } }
 function Note($s, $text) {
   $token = (Get-Content "$($s.root)\.stikfix-token" -Raw).Trim()
@@ -42,7 +42,7 @@ function Restart-ByIcon {
 }
 
 npm config get cache | Out-Null; npx.cmd --yes semver 1.0.0 | Out-Null   # npm's own first-use files
-Step 'Before'; $f0 = Files; $r0 = Reg; Write-Host "$($f0.Count) files, $(@($r0).Count) registry lines"
+Step 'Before'; $f0 = Files; $r0 = RegLines; Write-Host "$($f0.Count) files, $(@($r0).Count) registry lines"
 Get-ComputerInfo -Property OsName, OsVersion | Format-List | Out-String | Write-Host
 
 if ($Mode -like 'setup*') {
@@ -92,5 +92,5 @@ Check "nothing is running" ($left.Count -eq 0); $left | ForEach-Object { Write-H
 Check 'the notes are still there' ([bool] (Select-String -SimpleMatch 'my first note' -Path "$root\notes\*.md" -Quiet))
 Step 'What is new on the computer, compared with before'
 Files | Where-Object { $f0 -notcontains $_ } | ForEach-Object { Write-Host "  file  $_" }
-Compare-Object @($r0) @(Reg) | Where-Object SideIndicator -eq '=>' | ForEach-Object { Write-Host "  reg   $($_.InputObject)" }
+Compare-Object @($r0) @(RegLines) | Where-Object SideIndicator -eq '=>' | ForEach-Object { Write-Host "  reg   $($_.InputObject)" }
 if ($failed) { throw "$failed checks failed" }; Write-Host "`nAll checks passed."
