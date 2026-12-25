@@ -1,27 +1,26 @@
 /**
  * stikfix-host CLI entry point.
  * D-08/HOST-01/HOST-02/HOST-03: bind 127.0.0.1 only; honor --port or scan 39240-39260
- * D-07/HOST-12: writeTokenFile to <root>/.stikfix-token
+ * D-07/HOST-12: the token is written to state-files.ts's folder
  * Startup JSON line: {app,name,root,port,token,notesDir,origins}
  * Pattern 1: bind-or-fail loop (EADDRINUSE -> retry next port)
  * WR-06: bindServer/tryListen extracted to bind.ts; removeAllListeners between attempts
  * Pitfall 2: server runs indefinitely (smoke test uses spawn+readline, not spawnSync)
- * FIX-SI: single-instance guard — probeExistingHost (probe.ts) reads .stikfix-port + probes /status
- * FIX-TP: token persistence — reuse .stikfix-token across restarts if no explicit token
+ * FIX-SI: single-instance guard — findRunningHost (probe.ts)
+ * FIX-TP: token persistence — reuse the token across restarts if no explicit token
  */
 
-import { writeFileSync, readFileSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import type { AddressInfo } from 'node:net';
-import { resolveConfig, resolveConfigValues, ensureNotesDir, writeTokenFile, VERSION } from './config.js';
+import { resolveConfig, resolveConfigValues, ensureNotesDir, VERSION } from './config.js';
 import { createHostServer } from './server.js';
 import { bindServer, BIND_HOST } from './bind.js';
-import { probeExistingHost } from './probe.js';
+import { findRunningHost } from './probe.js';
 import { startTray } from './tray.js';
 import { removeLeftovers } from './safe-write.js';
 import { protectPrivateFiles } from './private-files.js';
+import { readState, writeState } from './state-files.js';
 import { runUpdateCheck } from './update-check.js';
 
 /**
@@ -77,20 +76,12 @@ export async function startHttpHost(argv: string[] = process.argv.slice(2), inst
   // FIX-SI: Single-instance guard — BEFORE any file mutation
   // -------------------------------------------------------------------------
 
-  const portFilePath = join(cfg.root, '.stikfix-port');
-  if (existsSync(portFilePath)) {
-    const portStr = readFileSync(portFilePath, 'utf8').trim();
-    const existingPort = Number(portStr);
-    if (Number.isInteger(existingPort) && existingPort > 0 && existingPort <= 65535) {
-      const live = await probeExistingHost(cfg.root, existingPort);
-      if (live !== null) {
-        console.log(
-          `stikfix-host: already running for ${cfg.root} on port ${live.port} — not starting a second instance.`
-        );
-        process.exit(0);
-      }
-      // else: stale port file — continue with normal startup
-    }
+  const live = await findRunningHost(cfg.root);
+  if (live !== null) {
+    // The launcher waits for this file. It is missing if that host is from before 1.10.2.
+    writeState(cfg.root, 'port', String(live.port));
+    console.log(`stikfix-host: already running for ${cfg.root} on port ${live.port} — not starting a second instance.`);
+    process.exit(0);
   }
 
   // -------------------------------------------------------------------------
@@ -106,23 +97,8 @@ export async function startHttpHost(argv: string[] = process.argv.slice(2), inst
     (process.env['STIKFIX_TOKEN']) ??
     (process.env['npm_config_token']);
 
-  const tokenFilePath = join(cfg.root, '.stikfix-token');
-  let finalToken = cfg.token;
-
-  if (!rawToken) {
-    // No explicit token provided — try to reuse existing token file
-    if (existsSync(tokenFilePath)) {
-      const existing = readFileSync(tokenFilePath, 'utf8').trim();
-      if (existing.length > 0) {
-        finalToken = existing;
-      }
-      // else: empty file — keep freshly generated UUID from resolveConfig
-    }
-    // else: no existing file — keep freshly generated UUID from resolveConfig
-  }
-
-  // Write the final token (idempotent — fixes perms to 0o600 via writeTokenFile)
-  writeTokenFile(cfg.root, finalToken);
+  const finalToken = rawToken ? cfg.token : readState(cfg.root, 'token') || cfg.token;
+  writeState(cfg.root, 'token', finalToken);
 
   // -------------------------------------------------------------------------
   // Port discovery — bind-or-fail loop on 127.0.0.1 (Pattern 1 / D-08)
@@ -138,8 +114,8 @@ export async function startHttpHost(argv: string[] = process.argv.slice(2), inst
   }
 
   // Publish bound port to disk so the native host can read it without a port scan
-  // (RESEARCH Open Question 2 / A5). Mode 0o600 alongside existing token file.
-  writeFileSync(join(cfg.root, '.stikfix-port'), String(boundPort), { encoding: 'utf8', mode: 0o600 });
+  // (RESEARCH Open Question 2 / A5).
+  writeState(cfg.root, 'port', String(boundPort));
 
   // Best-effort and not awaited: git must never delay or stop the host.
   void protectPrivateFiles(cfg.root);

@@ -184,7 +184,7 @@ var
   ResultCode: Integer;
 begin
   { The host was just launched (async, nowait) by the [Run] VBS. Give it a moment
-    to bind + write .stikfix-port before doctor probes GET /status, so the
+    to bind + write its port file before doctor probes GET /status, so the
     health check reflects the running host instead of racing its startup. }
   Sleep(2500);
   TmpFile := ExpandConstant('{tmp}\stikfix-doctor.txt');

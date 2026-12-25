@@ -1,52 +1,70 @@
-/** Runs the real Windows sign-in launcher while a project file cannot be read yet. */
+/**
+ * Runs the real Windows launcher and host on a project in a cloud folder whose program, like
+ * OneDrive, is not running: Windows then refuses to read files that are only in the cloud.
+ */
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
-import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { buildLauncherVbs } from '../src/bootstrap/register.js';
+import { readState, statePath } from '../src/state-files.js';
+import { findListener } from '../../bin/host-restart.js';
 
-/** Like the real host, it stops when it cannot read the port file. It ends by itself. */
-const STUB_HOST = `
-const fs = require('fs'), path = require('path');
-const root = process.argv[process.argv.indexOf('--root') + 1];
-fs.appendFileSync(path.join(__dirname, 'starts.txt'), 'x');
-fs.readFileSync(path.join(root, '.stikfix-port'), 'utf8');
-const server = require('http').createServer((req, res) => res.end(JSON.stringify({ app: 'stikfix', root })));
-server.listen(0, '127.0.0.1', () => fs.writeFileSync(path.join(root, '.stikfix-port'), String(server.address().port)));
-setTimeout(() => process.exit(), 8000);
-`;
+const HOST = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'index.js');
+const CLOUD = join(process.cwd(), 'host', 'test', 'cloud-folder.ps1');
+const cloud = (action: string, folder: string) =>
+  execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', CLOUD, action, folder], { encoding: 'utf8' });
 
 test(
-  'the sign-in launcher waits until the project files can be read, as OneDrive starts later',
-  { skip: process.platform !== 'win32' },
+  'the launcher starts the host while the program of the cloud folder is not running',
+  { skip: process.platform !== 'win32', timeout: 120_000 },
   async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'sfx-launch-'));
-    const root = join(dir, 'my project');
-    const portFile = join(root, '.stikfix-port');
-    mkdirSync(root);
-    writeFileSync(portFile, '1');
-    writeFileSync(join(dir, 'host.cjs'), STUB_HOST);
+    const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'sfx-launch-')));
+    const home = join(dir, 'home');
+    const drive = join(dir, 'Cloud Drive');
+    const root = join(drive, 'my project');
+    mkdirSync(home);
+    mkdirSync(join(root, 'notes'), { recursive: true });
+    const old = ['.stikfix-port', '.stikfix-token', '.stikfix-sent', join('notes', '0001-20260101-100000.md')];
+    for (const file of old) writeFileSync(join(root, file), '39240');
     const vbs = join(dir, 'launch.vbs');
-    writeFileSync(vbs, '\uFEFF' + buildLauncherVbs({ hostEntry: join(dir, 'host.cjs'), root }), 'utf16le');
+    writeFileSync(vbs, '\uFEFF' + buildLauncherVbs({ hostEntry: HOST, root, portFile: statePath(root, 'port', home) }), 'utf16le');
 
-    // The folder is there, but its file is not readable for the first seconds.
-    const lock = spawn('powershell.exe', [
-      '-NoProfile', '-Command',
-      `$f = [IO.File]::Open('${portFile}', 'Open', 'Read', 'None'); 'locked'; Start-Sleep 5; $f.Close()`,
-    ]);
-    const unlocked = once(lock, 'exit');
+    cloud('disconnect', drive);
     try {
-      await once(lock.stdout, 'data');
-      const run = spawnSync('cscript.exe', ['//B', '//Nologo', vbs, '/startup'], { timeout: 60_000 });
+      for (const file of old) assert.throws(() => readFileSync(join(root, file)), file);
+
+      const run = spawnSync('cscript.exe', ['//B', '//Nologo', vbs, '/startup'], {
+        timeout: 60_000, env: { ...process.env, USERPROFILE: home },
+      });
       assert.equal(run.status, 0);
       assert.match(readFileSync(join(dir, 'stikfix-launch.log'), 'utf16le'), /started on port \d+/);
-      assert.equal(readFileSync(join(dir, 'starts.txt'), 'utf8'), 'x', 'started exactly once');
+
+      const port = readState(root, 'port', home);
+      const headers = { 'content-type': 'application/json', 'x-stikfix-token': readState(root, 'token', home) };
+      const sent = await fetch(`http://127.0.0.1:${port}/annotation`, {
+        method: 'POST', headers,
+        body: JSON.stringify({
+        mode: 'free', comment: 'hello', requestId: 'r1',
+        page: { url: 'http://localhost/', title: 't' }, viewport: { width: 800, height: 600, devicePixelRatio: 1 },
+      }),
+      });
+      assert.equal(sent.status, 200, await sent.clone().text());
+      const notes = readdirSync(join(root, 'notes')).filter((name) => name.startsWith('0002-'));
+      assert.equal(notes.length, 1);
+      assert.match(readFileSync(join(root, 'notes', notes[0]!), 'utf8'), /hello/);
+      const list = await fetch(`http://127.0.0.1:${port}/annotations?scope=all`, { headers });
+      assert.equal(list.status, 200);
+      assert.match(await list.text(), /hello/);
     } finally {
-      await unlocked;
+      const port = Number(readState(root, 'port', home));
+      const host = port !== 39240 || readState(root, 'token', home) !== '39240' ? findListener(port) : null;
+      if (host) process.kill(host.pid);
+      cloud('remove', drive);
       rmSync(dir, { recursive: true, force: true, maxRetries: 40, retryDelay: 250 });
     }
   },
