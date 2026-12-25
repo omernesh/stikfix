@@ -73,11 +73,11 @@ setTimeout(() => { log('OVERALL LIMIT'); process.exit(0); }, 6 * 60000);
   let p;
   await step('Fresh profile, load the extension', async () => {
     await openChrome(); log('   version', browser.version()); const e = ctx.pages()[0]; await e.goto(SCHEME + '://extensions'); await sleep(4000); await shot('extensions');
-    if (EDGE) { await ui('click', { win: WIN, match: 'Developer mode', wait: 4 }).catch((x) => log('   ', x.message)); }
+    if (EDGE) await ui('xy', { x: 272, y: 906 });
     else await e.locator('#devMode').click();
     await sleep(1500); await shot('dev-mode');
-    if (EDGE) await ui('click', { win: WIN, match: '^Load unpacked' }); else await e.locator('#loadUnpacked').click();
-    await sleep(3000); await ui('keys', { keys: PF + '\\Stikfix\\extension' }); await sleep(800); await ui('click', { name: 'Select Folder', role: 'Button' }); await sleep(5000); await shot('loaded');
+    if (EDGE) await e.getByText('Load unpacked').first().click({ timeout: 5000 }).catch(async () => { log('    names:', (await ui('names', { win: WIN })).replace(/\n/g, ' ; ').slice(0, 1500)); await ui('click', { match: 'Load unpacked' }); }); else await e.locator('#loadUnpacked').click();
+    await sleep(3000); await ui('keys', { keys: PF + '\\Stikfix\\extension' }); await sleep(800); await ui('click', { name: 'Select Folder', role: 'Button' }); await sleep(5000); await shot('loaded'); if (EDGE) log('    names:', (await ui('names', { win: WIN })).replace(/\n/g, ' ; ').slice(0, 1500));
     log('   tabs:', ctx.pages().map((x) => x.url()).join(' , '));
   });
   const ask = async () => { await openPopup(); await ui('click', { match: '^(Enter Review Mode|Grant page access)', role: 'Button' }); await sleep(2000); return ui('has', { win: WIN, name: 'Allow', role: 'Button', wait: 2 }); };
@@ -93,7 +93,7 @@ setTimeout(() => { log('OVERALL LIMIT'); process.exit(0); }, 6 * 60000);
   else await step('Allow', async () => {
     log('   asked:', !!(await ask())); await ui('click', { win: WIN, name: 'Allow', role: 'Button' }); await sleep(4000); await shot('after-allow');
     log(await chip(p) ? '   TOOLBAR APPEARS BY ITSELF' : '   NO TOOLBAR', await toolbarText(p));
-    log('   granted:', await ctx.serviceWorkers()[0]?.evaluate(() => chrome.permissions.getAll().then((x) => JSON.stringify(x.origins))).catch((x) => x.message));
+    log('   granted:', await ctx.serviceWorkers().find((w) => w.url().includes('nkphiaod'))?.evaluate(() => chrome.permissions.getAll().then((x) => JSON.stringify(x.origins))).catch((x) => x.message));
   });
   try { await browser.close(); } catch {} ps.stdin.end(); process.exit(0);
 })();
