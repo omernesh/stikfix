@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **"Sync notes to git" named a command that does not work.** For a new branch it said `git push -u`, which git refuses. It now names the whole command, for example `git push -u origin main`. Without a remote repository it says how to add one.
 - **The page now tells you right away when a note does not reach the remote.** Until now the first failure was not shown until your next note, and a problem you had already solved was shown once more.
+- On Windows, `npx --yes stikfix@latest init` could seem to hang when a coding agent ran it to update a running host. The update was done, but the agent went on waiting.
 - After uninstalling with the Windows installer, Chrome and Edge could still say "managed by your organization", because an empty policy was left behind.
 - The popup showed a project as stopped although its notes were being saved.
 

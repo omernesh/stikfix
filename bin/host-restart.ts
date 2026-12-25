@@ -105,6 +105,32 @@ async function until(check: () => boolean | Promise<boolean>, ms: number): Promi
   return false;
 }
 
+/**
+ * Starts the host so that it outlives this command. Failures show in that it does not answer.
+ *
+ * On Windows a child gets every handle that may be inherited, `stdio: 'ignore'` or not. After
+ * `2>&1` one of them is the output of the caller, who then waits for its end for as long as the
+ * host runs: an AI agent, for example. Start-Process with a window style passes no handles on.
+ */
+function startDetached(program: string, args: string[]): void {
+  if (process.platform === 'win32') {
+    const quoted = args.map((arg) => `"${arg.replace(/\\+$/, '$&$&')}"`).join(' ');
+    // PowerShell takes curly single quotes for straight ones.
+    const text = (value: string) => `'${value.replace(/['\u2018-\u201b]/g, '$&$&')}'`;
+    const script = `$ErrorActionPreference = 'Stop'; Start-Process -WindowStyle Hidden -FilePath ${text(program)} -ArgumentList ${text(quoted)}`;
+    try {
+      const encoded = Buffer.from(script, 'utf16le').toString('base64');
+      execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], { stdio: 'ignore', windowsHide: true, timeout: 30_000 });
+      return;
+    } catch {
+      // no PowerShell: start it directly
+    }
+  }
+  const child = spawn(program, args, { detached: true, stdio: 'ignore', windowsHide: true });
+  child.on('error', () => undefined);
+  child.unref();
+}
+
 /** The one command that ends the host, for the user to run. */
 export function stopCommand(port: number, pid: number | undefined, plat: NodeJS.Platform = process.platform): string {
   if (plat === 'win32') {
@@ -163,9 +189,7 @@ export async function restartHost(opts: {
   }
 
   const args = [opts.hostEntry, '--root', root, ...(port !== undefined ? ['--port', String(port)] : [])];
-  const child = spawn(opts.nodePath, args, { detached: true, stdio: 'ignore', windowsHide: true });
-  child.on('error', () => undefined); // reported below: it does not answer
-  child.unref();
+  startDetached(opts.nodePath, args);
   let started: RunningHost | null = null;
   await until(async () => (started = await findRunningHost(root)) !== null, 15_000);
   return started ? { kind: 'restarted', from, port: (started as RunningHost).port } : { kind: 'not-started', from, ...fixed };

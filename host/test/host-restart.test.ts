@@ -1,7 +1,7 @@
 /** init replaces a host of another version that is still running, and nothing else (#64). */
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execSync, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -121,6 +121,17 @@ describe('restartHost with real processes', () => {
     assert.equal(status.version, '1.9.0');
     const text = describeRestart(result, '1.9.0', 'x')!.join('\n');
     assert.ok(text.includes('1.8.0') && text.includes('1.9.0') && text.includes(port), text);
+  });
+
+  test('whoever reads the output of the command is not kept waiting by the new host', async () => {
+    await start(program('1.8.0'));
+    const script = join(dir, 'update.mjs');
+    const options = { root, version: '1.9.0', hostEntry: program('1.9.0'), nodePath: process.execPath };
+    writeFileSync(script, `import { restartHost } from ${JSON.stringify(import.meta.resolve('../../bin/host-restart.js'))};
+      console.log((await restartHost(${JSON.stringify(options)})).kind);`);
+    // Waits until the output is closed, not only until the command ends.
+    const output = execSync(`"${process.execPath}" "${script}" 2>&1`, { encoding: 'utf8', timeout: 60_000 });
+    assert.equal(output.trim(), 'restarted');
   });
 
   test('a host keeps the port that it was started with', async () => {
