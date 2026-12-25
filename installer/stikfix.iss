@@ -23,6 +23,9 @@ VersionInfoProductName=Stikfix
 VersionInfoProductTextVersion={#AppVersion}
 InfoBeforeFile=before-install.txt
 DefaultDirName={autopf}\Stikfix
+DefaultGroupName=Stikfix
+; Up to 1.9.0 no name was set, and Windows showed the folder as "(Default)".
+UsePreviousGroup=no
 DisableProgramGroupPage=yes
 PrivilegesRequired=admin
 WizardStyle=modern
@@ -66,6 +69,13 @@ Source: "..\skill\SKILL.md";            DestDir: "{%USERPROFILE}\.claude\skills\
 Type: filesandordirs; Name: "{app}\extension"
 ; Shipped up to 1.7.1, but nothing used it: browsers download the extension.
 Type: files; Name: "{app}\stikfix.crx"
+; The Start menu folder up to 1.9.0. Another program may use the same one, so only our entries go.
+Type: files; Name: "{commonprograms}\(Default)\Stikfix Host.lnk"
+Type: files; Name: "{commonprograms}\(Default)\Stikfix Health Check.lnk"
+Type: files; Name: "{commonprograms}\(Default)\Uninstall Stikfix.lnk"
+Type: dirifempty; Name: "{commonprograms}\(Default)"
+; Up to 1.9.0 the host made a second desktop shortcut, without the icon.
+Type: files; Name: "{userdesktop}\Stikfix Host.lnk"
 
 [Icons]
 Name: "{group}\Stikfix Host";         Filename: "{sys}\wscript.exe"; Parameters: "//Nologo ""{%USERPROFILE}\.local\share\stikfix\stikfix-host.vbs"""; IconFilename: "{app}\stikfix.ico"
@@ -77,8 +87,9 @@ Name: "{autodesktop}\Stikfix Host";   Filename: "{sys}\wscript.exe"; Parameters:
 Filename: "{app}\stikfix-host.exe"; Parameters: "register --root ""{code:GetNotesRoot}"" --host-exe ""{app}\stikfix-host.exe"" {code:StartupArg}"; Flags: runhidden waituntilterminated; StatusMsg: "Registering Stikfix host..."; Components: host
 ; Start the host immediately so it's running the moment setup finishes (no manual
 ; step, no reboot). Launches the hidden VBS (created by register above) which runs
-; `stikfix-host.exe serve` windowless and shows a brief "host is running" confirmation.
-Filename: "{sys}\wscript.exe"; Parameters: "//Nologo ""{%USERPROFILE}\.local\share\stikfix\stikfix-host.vbs"""; Flags: nowait runhidden; StatusMsg: "Starting Stikfix host..."; Components: host
+; `stikfix-host.exe serve` windowless. /startup keeps it from showing its "host is running" box, which would
+; stand in front of the "Next steps" page. That page has the health check.
+Filename: "{sys}\wscript.exe"; Parameters: "//Nologo ""{%USERPROFILE}\.local\share\stikfix\stikfix-host.vbs"" /startup"; Flags: nowait runhidden; StatusMsg: "Starting Stikfix host..."; Components: host
 
 [UninstallRun]
 Filename: "{app}\stikfix-host.exe"; Parameters: "uninstall"; Flags: runhidden; RunOnceId: "StikfixTeardown"

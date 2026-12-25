@@ -626,7 +626,8 @@ export function createLauncherFiles(opts: LauncherOptions): LauncherResult {
     // Security: ALL paths are developer-controlled absolute strings — no user input.
     // execFile (not exec) — no shell spawned, no injection vector.
     // If this fails for any reason, fall through to the warning (batch file is the fallback).
-    if (paths.shortcut) {
+    // The installer makes its own shortcuts, and only if the user wants one on the desktop.
+    if (paths.shortcut && !useExe) {
       // paths.shortcut (from getLauncherPaths) is a HARDCODED GUESS —
       // join(home, 'Desktop', ...) — which is wrong when Windows OneDrive
       // "Known Folder Move" (or a custom Shell-Folder registry override)

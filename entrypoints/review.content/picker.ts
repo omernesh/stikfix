@@ -12,6 +12,8 @@
  *  - sfx-* namespace (INVARIANT D)
  */
 
+import { say } from './focus.js';
+
 // ---------------------------------------------------------------------------
 // Module-level mutable state (single pick session at a time)
 // ---------------------------------------------------------------------------
@@ -22,6 +24,30 @@ let hintsPanel: HTMLDivElement | null = null;
 let currentTarget: Element | null = null;
 let _cleanupFns: Array<() => void> = [];
 let _container: HTMLElement | null = null;
+/** Where the arrow keys go on after a note was written. */
+let lastPicked: Element | null = null;
+let withKeyboard = false;
+
+/** Was the last element picked with the keyboard? Then the next one starts with it, too. */
+export const pickedByKeyboard = (): boolean => withKeyboard;
+
+const CONTROLS = 'a[href], button, input, select, textarea, summary, [tabindex], [role="button"], [role="link"]';
+const NOTABLE = `${CONTROLS}, h1, h2, h3, h4, h5, h6, p, img, li, td, label`;
+
+function isVisible(el: Element): boolean {
+  const { width, height } = el.getBoundingClientRect();
+  return width > 0 && height > 0;
+}
+
+/** What a screen reader says for an element while picking. */
+function describe(el: Element): string {
+  const tag = el.tagName.toLowerCase();
+  const kind = { a: 'link', img: 'image', p: 'paragraph', li: 'list item', ul: 'list', ol: 'list' }[tag]
+    ?? (/^h[1-6]$/.test(tag) ? 'heading' : tag);
+  const name = el.getAttribute('aria-label') || el.getAttribute('alt') || (el as HTMLElement).innerText
+    || el.getAttribute('placeholder') || el.id;
+  return [kind, name?.replace(/\s+/g, ' ').trim().slice(0, 80)].filter(Boolean).join(', ');
+}
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -41,7 +67,7 @@ export function enterPickMode(
   container: HTMLElement,
   onElementClick: (el: Element) => void,
   onEsc: () => void,
-  opts?: { showHints?: boolean }
+  opts?: { showHints?: boolean; keyboard?: boolean }
 ): void {
   // Idempotent — if already active, exit first then re-enter
   if (hoverOverlay !== null) {
@@ -116,7 +142,7 @@ export function enterPickMode(
     const steps = [
       '1. Hover an item — it highlights orange. Click to select (turns blue).',
       '2. Click again or press Enter to open the note.',
-      '3. Use ↑ / ↓ to select the parent or child element. Esc to cancel.',
+      '3. Keys: ↑ ↓ parent or child, ← → neighbours, Tab next link or button, Enter to pick, Esc to cancel.',
     ];
     for (const step of steps) {
       const item = container.ownerDocument.createElement('li');
@@ -256,6 +282,7 @@ export function enterPickMode(
 
     // SECOND click — confirm the current selection and open the note.
     const picked = isPageTarget(currentTarget) ? currentTarget : target;
+    withKeyboard = false;
     exitPickMode();
     onElementClick(picked);
   };
@@ -278,13 +305,17 @@ export function enterPickMode(
   // a whole card) by walking the tree: ArrowUp = parent, ArrowDown = first child.
   // A subsequent mousemove re-syncs the highlight to the cursor (devtools-style).
   // -------------------------------------------------------------------------
-  const traverse = (toParent: boolean): void => {
-    if (currentTarget === null) return;
-    const next = toParent
-      ? currentTarget.parentElement
-      : currentTarget.firstElementChild;
-    if (!isPageTarget(next)) return;
+  const traverse = (find: (from: Element) => Element | null | undefined): void => {
+    const next = currentTarget === null ? firstInView() : find(currentTarget);
+    if (!isPageTarget(next ?? null)) return;
+    select(next as Element);
+  };
+
+  const select = (next: Element): void => {
+    withKeyboard = true;
+    next.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
     updateOverlay(next);
+    say(describe(next));
     currentTarget = next;
     // Select (blue) the traversed element until the cursor deliberately moves away.
     selected = true;
@@ -293,10 +324,37 @@ export function enterPickMode(
     hoverOverlay?.classList.add('sfx-pick-locked');
   };
 
+  const notable = (selector: string) =>
+    [...document.querySelectorAll(selector)].filter((el) => isPageTarget(el) && isVisible(el));
+
+  const firstInView = (): Element | null => {
+    if (lastPicked?.isConnected && isVisible(lastPicked)) return lastPicked;
+    const inView = (el: Element) => {
+      const { top, bottom } = el.getBoundingClientRect();
+      return bottom > 0 && top < window.innerHeight;
+    };
+    return notable(NOTABLE).find(inView) ?? document.body.firstElementChild;
+  };
+
+  const child = (el: Element) => [...el.children].find(isVisible);
+  const sibling = (el: Element, step: 'nextElementSibling' | 'previousElementSibling') => {
+    let next = el[step];
+    while (next && !isVisible(next)) next = next[step];
+    return next;
+  };
+  /** The next link, button or field in the page's order, round and round. */
+  const control = (el: Element, back: boolean) => {
+    const all = notable(CONTROLS);
+    if (back) all.reverse();
+    const side = back ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
+    return all.find((other) => other !== el && el.compareDocumentPosition(other) & side) ?? all[0];
+  };
+
   // Confirm the currently-highlighted element (cursor target or traversed).
   const pickCurrent = (): void => {
     if (!isPageTarget(currentTarget)) return;
     const picked = currentTarget;
+    withKeyboard = true;
     exitPickMode();
     onElementClick(picked);
   };
@@ -307,29 +365,36 @@ export function enterPickMode(
   // page keyboard shortcuts while picking.
   // -------------------------------------------------------------------------
   const onKeyDown = (e: KeyboardEvent) => {
+    // Picking goes on beside an open note and the list. Their keys are theirs.
+    const own = e.composedPath().includes(container) ? (e.composedPath()[0] as Element) : null;
+    if (container.querySelector('#sfx-card') || own?.closest('.sfx-panel')) return;
+    if (own && e.key !== 'Escape' && !own.closest('.sfx-picker-btn')) return;
     if (e.key === 'Escape') {
       exitPickMode();
       onEsc();
       return;
     }
-    if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      traverse(true);
-      return;
-    }
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      traverse(false);
-      return;
-    }
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      pickCurrent();
-    }
+    const steps: Record<string, (el: Element) => Element | null | undefined> = {
+      ArrowUp: (el) => el.parentElement,
+      ArrowDown: child,
+      ArrowLeft: (el) => sibling(el, 'previousElementSibling'),
+      ArrowRight: (el) => sibling(el, 'nextElementSibling'),
+      Tab: (el) => control(el, e.shiftKey),
+    };
+    if (!(e.key in steps) && e.key !== 'Enter') return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.key !== 'Enter') traverse(steps[e.key]);
+    else if (!e.repeat) pickCurrent(); // a repeat is still the key press on the 🎯 button
   };
+
+  if (opts?.keyboard) {
+    const first = firstInView();
+    if (isPageTarget(first)) {
+      select(first);
+      say(`Pick an element. ${describe(first)}. Up and down for parent and child, left and right for neighbours, Tab for the next link or button, Enter to pick, Escape to cancel.`);
+    }
+  }
 
   // Register listeners + store cleanup refs. click/mousedown/auxclick use the
   // CAPTURE phase so suppression beats page (and framework) handlers.
@@ -376,6 +441,7 @@ export function exitPickMode(): void {
   }
 
   // Reset module state
+  lastPicked = currentTarget;
   hoverOverlay = null;
   hoverLabel = null;
   hintsPanel = null;

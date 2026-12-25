@@ -19,7 +19,8 @@ import { SFX_MSG, SFX_SET_ROUTE, SFX_GET_TAB_ID, SFX_LIST_RECENT, SFX_START_HOST
 import type { ConnectState } from '../../lib/connect-help.js';
 import type { HostEntry, RecentProject, MsgListRecentResponse } from '../../lib/types.js';
 import { basenameOf } from '../../lib/path-utils.js';
-import { enterPickMode, exitPickMode } from './picker.js';
+import { enterPickMode, exitPickMode, pickedByKeyboard } from './picker.js';
+import { say } from './focus.js';
 import { sfxPrefs } from '../../lib/storage.js';
 
 // ---------------------------------------------------------------------------
@@ -109,6 +110,7 @@ export function mountChip(
       feedbackTimer = null;
     }
     feedbackEl.textContent = msg;
+    say(msg, isError);
     feedbackEl.className = isError
       ? 'sfx-chip-feedback sfx-feedback-error'
       : 'sfx-chip-feedback';
@@ -167,7 +169,7 @@ export function mountChip(
   pickerBtn.className = 'sfx-chip-btn sfx-picker-btn';
   pickerBtn.textContent = '🎯';
   pickerBtn.title = 'Pick an element of the page to write a note about';
-  pickerBtn.setAttribute('aria-label', 'Pick element');
+  pickerBtn.setAttribute('aria-label', 'Pick an element');
   pickerBtn.setAttribute('aria-pressed', 'false');
   chip.appendChild(pickerBtn);
 
@@ -176,7 +178,7 @@ export function mountChip(
   panelBtn.className = 'sfx-chip-btn sfx-panel-btn';
   panelBtn.textContent = '📋';
   panelBtn.title = 'Show or hide the list of notes';
-  panelBtn.setAttribute('aria-label', 'Toggle notes panel');
+  panelBtn.setAttribute('aria-label', 'List of notes');
   panelBtn.setAttribute('aria-pressed', 'false');
   panelBtn.addEventListener('click', () => {
     onTogglePanel?.();
@@ -190,7 +192,7 @@ export function mountChip(
   function deactivatePicker(): void {
     pickerActive = false;
     pickerBtn.setAttribute('aria-pressed', 'false');
-    pickerBtn.setAttribute('aria-label', 'Pick element');
+    pickerBtn.setAttribute('aria-label', 'Pick an element');
     pickerBtn.classList.remove('sfx-active');
   }
 
@@ -209,12 +211,12 @@ export function mountChip(
    *  mode in the .then. The async read does not break re-arm: activatePicker()
    *  runs synchronously so the button reflects active state immediately, and
    *  enterPickMode is idempotent (exits first if already active). */
-  function startPick(): void {
+  function startPick(keyboard = pickedByKeyboard()): void {
     activatePicker();
     sfxPrefs
       .getValue()
-      .then(prefs => ({ showHints: prefs.showHints !== false }))
-      .catch(() => ({ showHints: true })) // default ON if the read fails
+      .then(prefs => ({ showHints: prefs.showHints !== false, keyboard }))
+      .catch(() => ({ showHints: true, keyboard })) // default ON if the read fails
       .then(opts => {
         enterPickMode(
           container,
@@ -235,13 +237,13 @@ export function mountChip(
       });
   }
 
-  pickerBtn.addEventListener('click', () => {
+  pickerBtn.addEventListener('click', (e) => {
     if (pickerActive) {
       // Toggle off — cancel pick mode
       deactivatePicker();
       exitPickMode();
     } else {
-      startPick();
+      startPick(e.detail === 0); // 0: pressed with a key
     }
   });
 
@@ -405,6 +407,15 @@ function renderRoutedLabel(
   label.style.cursor = 'pointer';
   label.title = `Notes go to ${host.notesDir}\nClick to change the project.`;
   label.classList.add('sfx-label-routed');
+  label.setAttribute('role', 'button');
+  label.tabIndex = 0;
+  label.setAttribute('aria-label', `Notes go to ${label.textContent}. Change the project.`);
+  label.onkeydown = (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    label.click();
+    chip.querySelector<HTMLElement>('.sfx-chip-dropdown')?.focus();
+  };
 }
 
 /**
@@ -432,6 +443,8 @@ function renderDropdown(
   label.textContent = title;
   label.classList.remove('sfx-label-routed');
   label.onclick = null;
+  label.onkeydown = null;
+  for (const attribute of ['role', 'tabindex', 'aria-label']) label.removeAttribute(attribute);
   label.style.cursor = '';
   label.title = '';
 
@@ -441,7 +454,7 @@ function renderDropdown(
   // Create the select dropdown
   const select = document.createElement('select');
   select.className = 'sfx-chip-dropdown';
-  select.setAttribute('aria-label', 'Select project for this origin');
+  select.setAttribute('aria-label', 'Project for this site');
 
   // "Browse folder…" option — sits at the top of the opened list so the user
   // can map the origin to any folder on disk without needing a host entry.

@@ -5,6 +5,32 @@ All notable changes to **stikfix** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.10.0] - Unreleased
+
+### Updating
+- As with 1.9.0: click the update in the tray icon, or run `npx --yes stikfix@latest init`. Your notes, folders and settings stay as they are.
+
+### Added
+- **Everything except drawing on a screenshot works with the keyboard alone.** Notes, the list and the popup can be reached with Tab. **Alt+Shift+K** goes to the toolbar in Review Mode; you can change it at `chrome://extensions/shortcuts`.
+- Picking with the keyboard: the arrow keys go to the parent, the first child and the neighbours, Tab goes to the next link or button, Enter picks. For a screenshot, Enter takes everything you see.
+- Screen readers get a name and the status for every note, and hear messages and the element you are about to pick.
+
+### Changed
+- Choosing a note in the list now also opens it.
+- Esc closes a note from any of its buttons, not only from the text. With the keyboard, the focus then goes back to where you were; with the mouse, back to the page.
+- Leftover test notes appear only once in the notes list: in the box that offers to delete them.
+- **When git sync fails, stikfix says in one sentence what is wrong and what to do.** What git itself says is behind "Details". When GitHub finds a secret in a note, it names the file. Passwords and tokens in addresses are hidden.
+
+### Fixed
+- **Review Mode starts by itself after you choose "Allow".** Before, the first click on "Enter Review Mode" ended with the browser's question, and nothing happened after the answer.
+- When the host is not running, a note says so in plain words and how to start it, instead of "Host unreachable: TypeError: Failed to fetch". The message goes away when you send the note again.
+- Windows installer: one Stikfix icon on the desktop instead of two, and none if you don't want one. The Start menu folder is called "Stikfix" instead of "(Default)". No box covers the "Next steps" page any more.
+- Sending a note again after its answer got lost no longer saves it twice, also when the host was restarted in between or the element's screenshot looks different now.
+- An unsent note comes back after a reload even when the app had changed the address and you typed nothing since.
+- Git sync leaves out unfinished files that an ended host left in the notes folder, and the host deletes them when it starts.
+- `init` keeps the port of a host that was started with `--port`.
+- Windows: a host is recognized when its folder is written in other upper and lower case.
+
 ## [1.9.0] - Unreleased
 
 ### Updating

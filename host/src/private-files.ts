@@ -12,9 +12,10 @@
 
 import { appendFile, mkdir, readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
+import { SENT_FILE } from './sent-notes.js';
 import { runGit, type ExecFileFn } from './git-sync.js';
 
-export const PRIVATE_FILES = ['.stikfix-token', '.stikfix-port'] as const;
+export const PRIVATE_FILES = ['.stikfix-token', '.stikfix-port', SENT_FILE] as const;
 
 /** Private files git tracks in `root`; empty when none, or when not a git repo. */
 export async function committedPrivateFiles(root: string, git: ExecFileFn = runGit): Promise<string[]> {

@@ -79,6 +79,11 @@ Check-Program "$app\unins000.exe"
 Check 'the extension folder has the new version' ((Get-Content "$app\extension\manifest.json" | ConvertFrom-Json).version -eq $Version)
 Check 'the unused .crx is gone' (-not (Test-Path "$app\stikfix.crx"))
 Check 'the notes folder is remembered' ((Get-ItemProperty HKLM:\Software\Stikfix).NotesRoot -eq $notes)
+$menu = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs"
+Check 'the Start menu has a Stikfix folder' (Test-Path "$menu\Stikfix\Stikfix Host.lnk")
+Check 'the "(Default)" folder of 1.7.1 has no stikfix entry left' (-not (Test-Path "$menu\(Default)\*Stikfix*"))
+$icons = @("$env:PUBLIC\Desktop", [Environment]::GetFolderPath('Desktop') | Where-Object { Test-Path "$_\Stikfix Host.lnk" })
+Check "one Stikfix icon on the desktop (found: $($icons.Count))" ($icons.Count -eq 1)
 & "$app\stikfix-host.exe" doctor | Out-Host
 
 Write-Host "`n== Uninstall"

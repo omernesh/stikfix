@@ -20,6 +20,7 @@ import { createHostServer } from './server.js';
 import { bindServer, BIND_HOST } from './bind.js';
 import { probeExistingHost } from './probe.js';
 import { startTray } from './tray.js';
+import { removeLeftovers } from './safe-write.js';
 import { protectPrivateFiles } from './private-files.js';
 import { runUpdateCheck } from './update-check.js';
 
@@ -138,6 +139,7 @@ export async function startHttpHost(argv: string[] = process.argv.slice(2), inst
 
   // Best-effort and not awaited: git must never delay or stop the host.
   void protectPrivateFiles(cfg.root);
+  for (const dir of new Set([cfg.root, cfg.notesDir])) void removeLeftovers(dir);
 
   // Startup JSON line — read by smoke test via readline (Pattern 12)
   console.log(JSON.stringify({
