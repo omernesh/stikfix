@@ -24,7 +24,7 @@ import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 // ---------------------------------------------------------------------------
@@ -48,6 +48,8 @@ export const NOT_A_GIT_REPO = 'not a git repository';
 export interface GitSyncStatus {
   ok: boolean;
   error?: string;
+  /** Not a failure: the notes are committed and go out with the owner's own next push. */
+  waiting?: true;
   at: number;
 }
 
@@ -88,11 +90,14 @@ const knownRepos = new Set<string>();
 
 /** Result of the most recent git-sync attempt per root — one host can serve several folders. */
 const statusByRoot = new Map<string, GitSyncStatus>();
+/** Where to look whether notes that did not go out have been pushed meanwhile. */
+const unpushedIn = new Map<string, { repo: Repo; branch: string }>();
 /** Root of the most recent attempt, for callers that do not ask about a specific one. */
 let lastRoot: string | null = null;
 
 function record(root: string, status: Omit<GitSyncStatus, 'at'>): void {
   statusByRoot.set(root, { ...status, at: Date.now() });
+  unpushedIn.delete(root);
   lastRoot = root;
 }
 
@@ -135,6 +140,22 @@ export async function isGitRepo(
 
 export function getLastGitSyncStatus(root: string | null = lastRoot): GitSyncStatus | null {
   return (root !== null && statusByRoot.get(root)) || null;
+}
+
+/**
+ * The same, but asks git what may have changed since: notes that did not go out and that
+ * the owner has pushed are fine now. And a host that was restarted still finds notes that
+ * wait; `notesDir` is where to look then, and `at` is 0, because no sync took place.
+ */
+export async function checkGitSyncStatus(root: string, notesDir?: string): Promise<GitSyncStatus | null> {
+  const where = unpushedIn.get(root);
+  if (where && !(await where.repo.hasUnpushedNotes(where.branch)) && unpushedIn.get(root) === where) {
+    record(root, { ok: true });
+  }
+  const last = getLastGitSyncStatus(root);
+  if (last || !notesDir || !existsSync(notesDir) || !(await isGitRepo(root))) return last;
+  const waiting = await Repo.open(runGit, notesDir).then((repo) => repo.notesWait()).catch(() => false);
+  return getLastGitSyncStatus(root) ?? (waiting ? { ok: true, waiting: true, at: 0 } : null);
 }
 
 /** Record that a requested sync did not run, and why. */
@@ -207,12 +228,29 @@ class Repo {
     return this.git(['commit-tree', ...sign, tree, ...parents.flatMap((p) => ['-p', p]), '-m', message]);
   }
 
-  async isRebasing(): Promise<boolean> {
-    for (const name of ['rebase-merge', 'rebase-apply']) {
-      const path = await this.git(['rev-parse', '--git-path', name]);
-      if (existsSync(resolve(this.top, path))) return true;
-    }
-    return false;
+  /** Unpushed notes on a branch. Without a branch on the remote that is all of them; false if the branch is gone. */
+  async hasUnpushedNotes(branch: string): Promise<boolean> {
+    if (!(await this.ask(['rev-parse', '--verify', '-q', branch]))) return false;
+    const target = await this.pushTarget(branch).catch(() => null);
+    return !target || (await this.ask(['rev-list', '-n', '1', `${target.tracking}..${branch}`, '--', `:(top,literal)${this.notes}`])) !== '';
+  }
+
+  /** Did the owner change anything but notes since the remote? */
+  async hasOwnWork(base: string, head: string, remoteHead: string): Promise<boolean> {
+    // The second question catches edits made inside a merge commit.
+    return !!(
+      (await this.git(['rev-list', '-n', '1', '--no-merges', '--full-history', `${remoteHead}..${head}`, ...this.outsideNotes])) ||
+      (await this.git(['diff-tree', '-r', '--name-only', base, head, ...this.outsideNotes]))
+    );
+  }
+
+  /** Are there notes on the current branch that wait for the owner's push? */
+  async notesWait(): Promise<boolean> {
+    const branch = await this.ask(['symbolic-ref', '-q', 'HEAD']);
+    const target = branch && (await this.pushTarget(branch).catch(() => null));
+    if (!branch || !target || !(await this.hasUnpushedNotes(branch))) return false;
+    const base = (await this.ask(['merge-base', target.tracking, branch]))?.split('\n')[0];
+    return !!base && this.hasOwnWork(base, branch, target.tracking);
   }
 
   /** Everything but the notes folder, as arguments for git. */
@@ -235,15 +273,15 @@ class Repo {
  * index or working tree, and never pushes a commit of theirs.
  *
  * Usually the local branch holds nothing unpublished but notes, and is pushed as
- * it is. If the owner has unpushed work, the notes go into a commit of their own,
- * based on the last state both sides share. Once pushed, that commit also becomes
- * a parent of the local branch: git then knows the published note and the local
- * one are the same, so later edits, deletions and pulls combine cleanly.
+ * it is. If the owner has unpushed work, nothing is pushed: the notes are committed
+ * on the branch and go out with the owner's next push. Publishing them apart would
+ * need a merge commit on top of the owner's commits, and a change they then add with
+ * `git commit --amend` would be dropped by their next `git pull --rebase`.
  *
  * Everything here names `branch` (a full ref), never HEAD: the owner may check out
  * another branch while a push is running.
  */
-async function publishNotes(repo: Repo, branch: string, message: string): Promise<void> {
+async function publishNotes(repo: Repo, branch: string): Promise<'published' | 'waiting'> {
   const target = await repo.pushTarget(branch);
   const head = await repo.git(['rev-parse', branch]);
 
@@ -253,12 +291,8 @@ async function publishNotes(repo: Repo, branch: string, message: string): Promis
     const base = (await repo.ask(['merge-base', remoteHead, head]))?.split('\n')[0];
     if (!base) throw new Error('this branch and the remote share no history');
 
-    // The second question catches edits made inside a merge commit.
-    const ownWork =
-      (await repo.git(['rev-list', '-n', '1', '--no-merges', '--full-history', `${remoteHead}..${head}`, ...repo.outsideNotes])) ||
-      (await repo.git(['diff-tree', '-r', '--name-only', base, head, ...repo.outsideNotes]));
-    const notesTip = ownWork ? await commitNotesOnly(repo, base, head, message) : head;
-    const publish = base === remoteHead ? notesTip : await mergeNotes(repo, base, remoteHead, notesTip);
+    if (await repo.hasOwnWork(base, head, remoteHead)) return 'waiting';
+    const publish = base === remoteHead ? head : await mergeNotes(repo, base, remoteHead, head);
     try {
       await repo.git(['push', target.remote, `${publish}:${target.ref}`]);
     } catch (err) {
@@ -266,20 +300,8 @@ async function publishNotes(repo: Repo, branch: string, message: string): Promis
       await repo.git(['fetch', target.remote]);
       continue;
     }
-    if (ownWork) await joinLocalBranch(repo, branch, head, notesTip, message);
-    return;
+    return 'published';
   }
-}
-
-/** A commit on `base` whose notes/ is that of `head` and whose other files are unchanged. */
-async function commitNotesOnly(repo: Repo, base: string, head: string, message: string): Promise<string> {
-  const notesTree = await repo.ask(['rev-parse', '--verify', '-q', `${head}:${repo.notes}`]);
-  const tree = await repo.buildTree(async (git) => {
-    await git('read-tree', base);
-    await git('rm', '-r', '-f', '-q', '--cached', '--ignore-unmatch', '--', `:(top,literal)${repo.notes}`);
-    if (notesTree) await git('read-tree', `--prefix=${repo.notes}/`, notesTree);
-  });
-  return repo.commitTree(tree, [base], message);
 }
 
 /** Combine the notes with what others pushed, file by file, without a checkout. */
@@ -294,28 +316,6 @@ async function mergeNotes(repo: Repo, base: string, remoteHead: string, notesTip
     throw new Error('the same note was changed on another computer too. Run "git pull"; the next note then syncs both');
   }
   return repo.commitTree(tree, [remoteHead, notesTip], 'stikfix: sync notes');
-}
-
-/**
- * Record the published notes commit in the local branch's history. The files stay
- * exactly as they are: only the parents change. Compare-and-swap, so a commit the
- * owner makes at the same moment is built upon, never lost.
- *
- * Skipped when the branch no longer contains the note commit (reset or amended) or
- * is being rebased. Claiming the published notes as merged there would make git
- * treat the missing note as deleted.
- */
-async function joinLocalBranch(
-  repo: Repo, branch: string, noteCommit: string, published: string, message: string,
-): Promise<void> {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const head = await repo.git(['rev-parse', branch]);
-    if ((await repo.ask(['merge-base', '--is-ancestor', noteCommit, head])) === null) return;
-    if (await repo.isRebasing()) return;
-    const parents = head === noteCommit ? await repo.git(['rev-parse', `${head}^@`]) : head;
-    const joined = await repo.commitTree(`${head}^{tree}`, [...parents.split('\n'), published], message);
-    if ((await repo.ask(['update-ref', '-m', message, branch, joined, head])) !== null) return;
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -346,9 +346,10 @@ function isNothingToCommit(err: unknown): boolean {
  *  3. `git commit -m "stikfix: note <NNNN>" -- <notesDir>` — pathspec-limited so it
  *     commits ONLY notes/, never the owner's other staged/unstaged code. A
  *     "nothing to commit" exit is treated as OK/no-op, not an error.
- *  4. Push the notes, and never the owner's own unpushed commits (see
- *     publishNotes). A failure is recorded; the commit is already local and safe.
- *  5. Full success → record {ok:true}.
+ *  4. Push the notes, unless the owner has unpushed commits of their own: then the
+ *     notes wait for the owner's push (see publishNotes). A failure is recorded; the
+ *     commit is already local and safe.
+ *  5. Full success → record {ok:true}, with `waiting` if the notes wait.
  *
  * Serialized through a module-level queue; catches ALL errors internally so it can
  * be fired non-awaited without ever crashing the host.
@@ -370,6 +371,7 @@ export function gitSyncNote(args: {
 
   // Chain onto the queue; the wrapped body never rejects.
   const next = gitQueue.then(async () => {
+    let unpushed: { repo: Repo; branch: string } | undefined;
     try {
       if (!(await isGitRepo(root, run))) {
         record(root, { ok: false, error: NOT_A_GIT_REPO });
@@ -393,8 +395,11 @@ export function gitSyncNote(args: {
         await run('git', ['commit', '-m', message, '--', notesDir], { cwd: root });
       } catch (commitErr) {
         if (isNothingToCommit(commitErr)) {
-          // Note path already committed — treat as success/no-op.
-          record(root, { ok: true });
+          // Already committed. Whether it also went out is what the last status says.
+          if (unpushedIn.has(root)) return;
+          const waiting = branch !== '' && (await repo.notesWait());
+          record(root, { ok: true, ...(waiting ? { waiting } : {}) });
+          if (waiting) unpushedIn.set(root, { repo, branch });
           return;
         }
         throw commitErr;
@@ -404,13 +409,18 @@ export function gitSyncNote(args: {
       if ((await repo.git(['rev-parse', '--verify', '-q', branch])) === before) {
         throw new Error('the branch was switched while the note was being committed. It is committed on the other branch');
       }
-      await publishNotes(repo, branch, message);
-
-      record(root, { ok: true });
+      unpushed = { repo, branch };
+      if ((await publishNotes(repo, branch)) === 'waiting') {
+        record(root, { ok: true, waiting: true });
+        unpushedIn.set(root, unpushed);
+      } else {
+        record(root, { ok: true });
+      }
     } catch (err) {
       const e = err as { message?: string; stderr?: string };
       const detail = (e.stderr && e.stderr.trim()) || e.message || String(err);
       record(root, { ok: false, error: detail });
+      if (unpushed) unpushedIn.set(root, unpushed);
     } finally {
       clearTimeout(busy);
     }
@@ -553,6 +563,7 @@ async function takeOver(repo: Repo, branch: string, head: string, tip: string): 
 export function __resetGitSyncStateForTests(): void {
   knownRepos.clear();
   statusByRoot.clear();
+  unpushedIn.clear();
   fetchByRoot.clear();
   lastRoot = null;
   gitQueue = Promise.resolve();

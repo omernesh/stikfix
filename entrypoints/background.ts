@@ -727,7 +727,7 @@ type GitStatusResponse =
   | {
       ok: true;
       gitRepo?: boolean;
-      gitSyncStatus?: { ok: boolean; error?: string; at: number } | null;
+      gitSyncStatus?: { ok: boolean; error?: string; waiting?: boolean; at: number } | null;
       /** Missing: the host is too old to fetch. */
       fetchStatus?: { ok: boolean; error?: string; at: number } | null;
       privateFilesWarning?: string;
@@ -744,7 +744,7 @@ async function handleGetGitStatus(tabId: number): Promise<GitStatusResponse> {
   if (!relayed.ok) return relayed;
   const { gitRepo, gitSyncStatus, fetchStatus, privateFilesWarning } = (await relayed.resp.json()) as {
     gitRepo?: boolean;
-    gitSyncStatus?: { ok: boolean; error?: string; at: number } | null;
+    gitSyncStatus?: { ok: boolean; error?: string; waiting?: boolean; at: number } | null;
     fetchStatus?: { ok: boolean; error?: string; at: number } | null;
     privateFilesWarning?: string | null;
   };

@@ -499,7 +499,7 @@ type GitStatusProbeResponse =
   | {
       ok: true;
       gitRepo?: boolean;
-      gitSyncStatus?: { ok: boolean; error?: string; at: number } | null;
+      gitSyncStatus?: { ok: boolean; error?: string; waiting?: boolean; at: number } | null;
       /** Missing: the host is too old to fetch. */
       fetchStatus?: { ok: boolean; error?: string; at: number } | null;
       privateFilesWarning?: string;
@@ -527,6 +527,9 @@ async function probeGitStatus(project: ActiveProject): Promise<void> {
     return;
   }
 
+  // at 0: found in git, not by a sync. That matters only to those who sync.
+  const waiting = resp.gitSyncStatus?.waiting && (resp.gitSyncStatus.at > 0 || gitsyncCheckbox.checked);
+
   // A leaked token outranks a failed sync.
   if (resp.privateFilesWarning) {
     showGitSyncHint(resp.privateFilesWarning, true);
@@ -537,7 +540,9 @@ async function probeGitStatus(project: ActiveProject): Promise<void> {
     showGitSyncHint('This stikfix host is too old to fetch notes. Update it.', true);
   } else if (fetchCheckbox.checked && resp.fetchStatus?.ok === false) {
     const { text, details } = explainFetchError(resp.fetchStatus.error ?? '');
-    showGitSyncHint(`Some notes of others may be missing here. ${text}`, true, details);
+    showGitSyncHint(`Some notes of others may be missing here. ${text}${waiting ? ' Your own notes go out with your next "git push".' : ''}`, true, details);
+  } else if (waiting) {
+    showGitSyncHint('You have commits that are not pushed. Your notes are saved and go out with your next "git push".', false);
   } else {
     hideGitSyncHint();
   }

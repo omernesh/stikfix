@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A note that arrived in the first seconds of Review Mode was not shown until the next change.
+- **A code change could get lost with "Sync notes to git" on.** If you sent a note while you had unpushed commits, stikfix put a merge commit of its own on top of them. A change you then added with `git commit --amend` was dropped by your next `git pull --rebase`. Now such notes are only committed and go out with your next `git push`; the popup says so. If you lost a change this way, `git reflog` still has it.
 
 ## [1.10.2] - 2026-12-25
 
