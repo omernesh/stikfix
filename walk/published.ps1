@@ -15,7 +15,7 @@ function Reg { foreach ($h in 'HKCU\Software', 'HKLM\SOFTWARE') { reg query $h /
 function Status { foreach ($t in 1..20) { foreach ($p in 39240..39243) { try { $s = Invoke-RestMethod "http://127.0.0.1:$p/status" -TimeoutSec 1; $s | Add-Member port $p; return $s } catch { } }; Start-Sleep 1 } }
 function Note($s, $text) {
   $token = (Get-Content "$($s.root)\.stikfix-token" -Raw).Trim()
-  $r = Invoke-RestMethod "http://127.0.0.1:$($s.port)/annotation" -Method Post -ContentType 'application/json' -Headers @{ 'x-stikfix-token' = $token } -Body (@{ url = 'http://localhost:3000/'; comment = $text } | ConvertTo-Json)
+  $r = Invoke-RestMethod "http://127.0.0.1:$($s.port)/annotation" -Method Post -ContentType 'application/json' -Headers @{ 'x-stikfix-token' = $token } -Body (@{ mode = 'free'; comment = $text; page = @{ url = 'http://localhost:3000/'; title = 'My app' }; viewport = @{ width = 1440; height = 900; devicePixelRatio = 1 } } | ConvertTo-Json)
   Check "a note is saved: $($r.file)" ([bool] (Select-String -SimpleMatch $text -Path (Get-ChildItem "$($s.root)\notes\*.md") -Quiet))
 }
 function Pairing($want) {
@@ -24,8 +24,7 @@ function Pairing($want) {
     $m = (Get-Item "HKCU:\Software\$b\NativeMessagingHosts\com.stikfix.host" -ErrorAction SilentlyContinue)
     if (-not $m) { Check "$b knows the pairing program" $false; continue }
     $j = Get-Content $m.GetValue('') -Raw | ConvertFrom-Json
-    $env:NM = $j.path
-    $answer = node -e "const c=require('child_process');const m=Buffer.from('{\""type\"":\""GET_TOKEN\""}');const h=Buffer.alloc(4);h.writeUInt32LE(m.length);const r=c.spawnSync('cmd.exe',['/d','/s','/c','\""\""'+process.env.NM+'\"" chrome-extension://nkphiaodpgdecafclafbimjhjidjflkk/ --parent-window=0\""'],{input:Buffer.concat([h,m]),windowsVerbatimArguments:true,timeout:20000});const o=r.stdout.length>4?JSON.parse(r.stdout.subarray(4).toString()):{};console.log(o.type+' '+(o.port||o.error||r.stderr))"
+    $answer = node "$PSScriptRoot\pair.cjs" $j.path
     Check "pairing works for $b ($answer)" ($answer -like 'TOKEN *')
   }
 }
