@@ -83,22 +83,23 @@ async function wizard() {
 async function loadExt() {
   await openChrome(); await ctx.pages()[0].goto('chrome://extensions'); await sleep(4000); await shot('extensions-page');
   const p = ctx.pages().find((x) => x.url().startsWith('chrome://extensions'));
-  await p.locator('#devMode').click(); await sleep(1000); await p.locator('#loadUnpacked').click(); await sleep(3000); await shot('load-dialog');
+  await p.locator('#devMode').click(); await sleep(1000); await p.locator('#loadUnpacked').click(); await ui('has', { name: 'Select Folder', role: 'Button', wait: 40 }); await sleep(1500); await shot('load-dialog');
   await ui('keys', { keys: PF.replace(/[()]/g, '{$&}') + '\\Stikfix\\extension' }); await sleep(800);
   await ui('click', { name: 'Select Folder', role: 'Button' }); await sleep(5000); await shot('after-load'); log('   tabs:', ctx.pages().map((x) => x.url()).join(' , '));
 }
-const send = async (p, text, tag) => { await p.bringToFront(); await newNote(p, text); await p.locator('#sfx-card-send').click(); await sleep(5000); await shot(tag); log('   says:', await toasts(p)); };
+const send = async (p, text, tag) => { await p.bringToFront(); await newNote(p, text); await p.locator('#sfx-card-send').click(); const seen = []; for (let i = 0; i < 14; i++) { await sleep(1000); const t = await toasts(p); if (t && t !== seen.at(-1)?.t) { seen.push({ i: i + 1, t }); if (i) await shot(tag); } } log('   says:', seen.map((x) => x.i + 's ' + x.t).join('\n         ')); };
 
 async function journey() {
+  const step0 = step; const stepX = (n, f) => (/website|with Edge/.test(n) ? null : step0(n, f));
   for (const d of ['myapp']) fs.mkdirSync(`${DESK}\\${d}`, { recursive: true });
   serve(3000, 'My app', '#eef'); serve(4000, 'My app', '#eef');
-  await step('The website, then the download', async () => {
+  await stepX('The website, then the download', async () => {
     await openChrome('https://stikfix.nesher.co/'); await sleep(4000); await shot('site');
     const p = ctx.pages().find((x) => x.url().includes('stikfix')); await p.locator('text=Download the latest installer').click(); await sleep(5000); await shot('release-page');
     const f = p.locator('a[href$=".exe"]').first(); await f.scrollIntoViewIfNeeded(); await sleep(500); await shot('release-files'); await f.click(); await sleep(15000); await shot('downloaded-chrome');
     log('   chrome says:', (await all('Chrome')).split('\n').filter((x) => /download|keep|danger|commonly|exe/i.test(x)).slice(0, 12).join(' ; ')); log('   Downloads:', fs.readdirSync(DL));
   });
-  await step('Download with Edge', async () => {
+  await stepX('Download with Edge', async () => {
     const edge = [PF, process.env['ProgramFiles(x86)']].map((d) => d + '\\Microsoft\\Edge\\Application\\msedge.exe').find(fs.existsSync);
     spawn(edge, ['--no-first-run', '--user-data-dir=' + HOME + '\\edge-walk', '--force-renderer-accessibility', '--start-maximized', 'https://github.com/omernesh/stikfix/releases/latest/download/stikfix-setup-1.11.0.exe'], { detached: true, stdio: 'ignore' });
     await sleep(20000); await shot('downloaded-edge'); log('   edge says:', (await all('Edge')).split('\n').filter((x) => /download|keep|danger|commonly|exe|trust/i.test(x)).slice(0, 14).join(' ; ')); execSync('taskkill /F /IM msedge.exe');
