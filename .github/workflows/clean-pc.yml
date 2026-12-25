@@ -5,18 +5,17 @@ on:
     branches: [claude/wizardly-cerf-ts79jn-clean-pc]
 permissions:
   contents: read
+  actions: read
 jobs:
   test:
     runs-on: windows-latest
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        mode: [npx, npx-from-1.7.1]
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          git clone -q -b claude/wizardly-cerf-ts79jn-leftovers https://github.com/omernesh/stikfix C:\branch
-          Push-Location C:\branch; npm ci --no-audit --no-fund | Out-Null; npm pack | Select-Object -Last 1; Pop-Location
-          ./walk/published.ps1 -Mode ${{ matrix.mode }} -Package (Get-Item C:\branch\stikfix-*.tgz).FullName
+          while ((gh api repos/omernesh/stikfix/actions/runs/51802732964 --jq .status) -ne 'completed') { Start-Sleep 10 }
+          gh run download 51802732964 -R omernesh/stikfix -D C:\new
+          ./walk/onedrive.ps1 -New (Get-ChildItem C:\new -Recurse -Filter stikfix-setup-1.10.2.exe).FullName
