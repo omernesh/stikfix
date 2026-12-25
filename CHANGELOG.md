@@ -14,7 +14,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A note that arrived in the first seconds of Review Mode was not shown until the next change.
-- **A code change could get lost with "Sync notes to git" on.** If you sent a note while you had unpushed commits, stikfix put a merge commit of its own on top of them. A change you then added with `git commit --amend` was dropped by your next `git pull --rebase`. Now such notes are only committed and go out with your next `git push`; the popup says so. If you lost a change this way, `git reflog` still has it.
+- With "Sync notes to git" on, the popup now goes by what git says: the line that notes wait for your push stays until you have pushed, also after a restart of the host, and a message about a failed sync goes away once you have pushed the notes yourself.
+
+## [1.10.3] - 2026-12-25
+
+### Updating
+- As with 1.10.0: click the update in the tray icon, or run `npx --yes stikfix@latest init`. Your notes, folders and settings stay as they are.
+
+### Fixed
+- **A change to your code could get lost with "Sync notes to git" on.** The option is off by default. It happened when you sent a note while you had commits that were not pushed, then ran `git commit --amend`, and later `git pull --rebase`: the amended change was gone, without a warning. The reason was a merge commit that stikfix put on top of yours. It no longer does that. If you lost a change this way, `git reflog` still lists the commit that has it.
+
+### Changed
+- While you have commits that are not pushed, notes are saved and committed on your computer and go out with your next `git push`. The popup says so. Without such commits, notes are sent at once, as before.
 
 ## [1.10.2] - 2026-12-25
 
