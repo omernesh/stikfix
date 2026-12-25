@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Uninstalling on Windows left the script of the tray icon behind, and everywhere a few empty folders. They are removed now.
+
 ## [1.10.1] - 2026-12-25
 
 ### Updating

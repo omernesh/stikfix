@@ -13,11 +13,12 @@
  * Analog: host/src/config.ts (mkdirSync/writeFileSync/existsSync/rmSync patterns)
  */
 
-import { chmodSync, existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, realpathSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import { resolve, join, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { isInsideDir } from '../security.js';
+import { trayScriptPath } from '../tray.js';
 
 // The native host name — must match the manifest JSON `name` field and the
 // value passed to chrome.runtime.sendNativeMessage in background.ts.
@@ -982,6 +983,7 @@ export function unregisterNativeHost(opts: UnregisterOptions = {}): void {
   if (plat === 'win32') {
     rmSync(join(launcherDir(plat, home), LAUNCHER_VBS_FILENAME), { force: true });
     rmSync(join(launcherDir(plat, home), LAUNCH_LOG_FILENAME), { force: true });
+    rmSync(trayScriptPath(home), { force: true });
   }
 
   if (plat === 'win32') {
@@ -1073,6 +1075,7 @@ export function enumerateArtifacts(opts: ArtifactOptions = {}): ArtifactList {
   if (plat === 'win32') {
     paths.push(join(launcherDir(plat, home), LAUNCHER_VBS_FILENAME));
     paths.push(join(launcherDir(plat, home), LAUNCH_LOG_FILENAME));
+    paths.push(trayScriptPath(home));
   }
 
   const registryKeys: string[] =
@@ -1114,6 +1117,7 @@ export interface TeardownResult {
  *     files, and Desktop shortcut (via unregisterNativeHost)
  *   - remove the Windows startup (HKCU Run) autoload entry (via unregisterStartup)
  *   - remove the stikfix config.json
+ *   - remove stikfix's own folders, if nothing else is in them
  *
  * Idempotent: every step tolerates an already-absent file/key — matches the
  * existing idempotent contracts of unregisterNativeHost/unregisterStartup.
@@ -1149,6 +1153,14 @@ export function teardownHost(opts: TeardownOptions = {}): TeardownResult {
     result.configRemoved = true;
   } catch {
     result.configRemoved = false;
+  }
+
+  for (const dir of [launcherDir(plat, home), dirname(result.configPath)]) {
+    try {
+      rmdirSync(dir); // fails when a file is left in it, and then the folder stays
+    } catch {
+      /* already gone, or not empty */
+    }
   }
 
   return result;

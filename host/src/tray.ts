@@ -39,8 +39,8 @@ export interface TrayOptions {
  * Rewriting every start keeps the tray script in lockstep with the host version.
  * Exported (pure) for unit testing without spawning PowerShell.
  */
-export function trayScriptPath(): string {
-  return join(homedir(), '.local', 'share', 'stikfix', 'stikfix-tray.ps1');
+export function trayScriptPath(home: string = homedir()): string {
+  return join(home, '.local', 'share', 'stikfix', 'stikfix-tray.ps1');
 }
 
 /**

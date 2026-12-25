@@ -263,7 +263,7 @@ Useful scripts:
 npx --yes stikfix@latest uninstall
 ```
 
-If a host is still running, the command says how to stop it. This removes the native-messaging manifest, the launcher, autostart, the local config, the review-notes skill, the installed host and the `stikfix-extension` folder. Then remove stikfix on the extensions page of your browser. Your notes stay. A launcher on a Desktop that OneDrive manages, or an empty folder, may be left over.
+If a host is still running, the command says how to stop it. This removes the native-messaging manifest, the launcher, autostart, the local config, the review-notes skill, the installed host and the `stikfix-extension` folder. Then remove stikfix on the extensions page of your browser. Your notes stay. A launcher on a Desktop that OneDrive manages may be left over.
 
 ### Architecture (one-liner)
 
