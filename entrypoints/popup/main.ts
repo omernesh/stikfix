@@ -499,7 +499,7 @@ type GitStatusProbeResponse =
   | {
       ok: true;
       gitRepo?: boolean;
-      gitSyncStatus?: { ok: boolean; error?: string; waiting?: boolean; at: number } | null;
+      gitSyncStatus?: { ok: boolean; error?: string; waiting?: boolean; unsent?: boolean; at: number } | null;
       /** Missing: the host is too old to fetch. */
       fetchStatus?: { ok: boolean; error?: string; at: number } | null;
       privateFilesWarning?: string;
@@ -543,6 +543,8 @@ async function probeGitStatus(project: ActiveProject): Promise<void> {
     showGitSyncHint(`Some notes of others may be missing here. ${text}${waiting ? ' Your own notes go out with your next "git push".' : ''}`, true, details);
   } else if (waiting) {
     showGitSyncHint('You have commits that are not pushed. Your notes are saved and go out with your next "git push".', false);
+  } else if (resp.gitSyncStatus?.unsent && gitsyncCheckbox.checked) {
+    showGitSyncHint('Some notes are saved here but not on the remote yet. They go out with your next note.', false);
   } else {
     hideGitSyncHint();
   }

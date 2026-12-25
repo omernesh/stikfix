@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-25
+
+### Updating
+- As with 1.10.0: click the update in the tray icon, or run `npx --yes stikfix@latest init`. Your notes, folders and settings stay as they are. The new option needs both parts, so update the extension too.
+
 ### Working together
 
 - New option "Fetch teammates' notes from git" in the popup, off by default and separate for each project folder. While Review Mode is on, notes that others pushed appear by themselves. It never brings in their code or overwrites your changes.
@@ -14,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A note that arrived in the first seconds of Review Mode was not shown until the next change.
-- With "Sync notes to git" on, the popup now goes by what git says: the line that notes wait for your push stays until you have pushed, also after a restart of the host, and a message about a failed sync goes away once you have pushed the notes yourself.
+- With "Sync notes to git" on, the popup now goes by what git says: the line that notes wait for your push stays until you have pushed, also after a restart of the host, and a message about a failed sync goes away once you have pushed the notes yourself. Notes that could not be sent, for example without internet, are also still named after a restart.
 
 ## [1.10.3] - 2026-12-25
 

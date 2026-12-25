@@ -205,6 +205,20 @@ describe('git-sync between two computers', () => {
     assert.ok(remoteFiles().includes(`notes/${N3}`), 'and the next note goes out by itself again');
   });
 
+  test('a push that failed is still known after a restart, until the next note takes it along', async () => {
+    renameSync(join(base, 'remote.git'), join(base, 'away.git'));
+    await capture(desktop, N1);
+    assert.equal(getLastGitSyncStatus(desktop)?.ok, false);
+    renameSync(join(base, 'away.git'), join(base, 'remote.git'));
+    __resetGitSyncStateForTests();
+    const status = await checkGitSyncStatus(desktop, join(desktop, 'notes'));
+    assert.equal(status?.unsent, true);
+    assert.equal(status?.waiting, undefined);
+    await capture(desktop, N2);
+    assert.deepEqual(remoteFiles(), ['app.txt', `notes/${N1}`, `notes/${N2}`]);
+    assert.equal((await checkGitSyncStatus(desktop, join(desktop, 'notes')))?.unsent, undefined);
+  });
+
   const hook = (root: string, name: string, script: string) =>
     writeFileSync(join(root, '.git', 'hooks', name), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
 
