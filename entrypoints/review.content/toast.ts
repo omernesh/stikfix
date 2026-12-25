@@ -96,19 +96,3 @@ export function showToast(container: HTMLElement, msg: string, isError: boolean,
     }, msg.length > 60 ? 8000 : 3000); // long enough to read
   }
 }
-
-type ShowToast = (msg: string, isError: boolean, details?: string) => void;
-
-/** For errors of a send: the next send takes them away, and only them. */
-export function untilNextSend(show: ShowToast, inOurUi: HTMLElement): ShowToast {
-  const root = inOurUi.getRootNode() as ParentNode;
-  return (msg, isError, details) => {
-    show(msg, isError, details);
-    if (isError) [...root.querySelectorAll<HTMLElement>('.sfx-toast-error')].at(-1)!.dataset.untilSend = '';
-  };
-}
-
-/** A new try: an error of the last one must not still stand there when the note is saved. */
-export function clearSendErrors(inOurUi: HTMLElement): void {
-  (inOurUi.getRootNode() as ParentNode).querySelectorAll('[data-until-send]').forEach((toast) => toast.remove());
-}

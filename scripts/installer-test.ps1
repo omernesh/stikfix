@@ -1,7 +1,9 @@
 # Installs 1.7.1, upgrades to the installer in dist\installer, and uninstalls it, checking the
-# result of each step. It changes the machine it runs on: meant for CI or a throwaway Windows.
+# result of each step. Then the same from the latest release, or from the setup files in -From.
+# It changes the machine it runs on: meant for CI or a throwaway Windows.
 param(
-  [Parameter(Mandatory)] [string] $Version
+  [Parameter(Mandatory)] [string] $Version,
+  [string[]] $From = @()
 )
 $ErrorActionPreference = 'Stop'
 
@@ -49,6 +51,34 @@ function Check-Program([string] $file) {
   Check "$name is '$($info.ProductName)' '$($info.ProductVersion)'" ($info.ProductName.Trim() -eq 'Stikfix' -and $info.ProductVersion.Trim() -eq $Version)
 }
 
+$menu = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs"
+function Get-IconCount { @("$env:PUBLIC\Desktop", [Environment]::GetFolderPath('Desktop') | Where-Object { Test-Path "$_\Stikfix Host.lnk" }).Count }
+
+function Check-Shortcuts {
+  Check 'the Start menu has a Stikfix folder' (Test-Path "$menu\Stikfix\Stikfix Host.lnk")
+  Check 'the old "(Default)" folder has no stikfix entry left' (-not (Test-Path "$menu\(Default)\*Stikfix*"))
+  $icons = Get-IconCount
+  Check "one Stikfix icon on the desktop (found: $icons)" ($icons -eq 1)
+}
+
+function Update-WithoutIcon {
+  Write-Host "`n== Again, without the desktop icon"
+  Invoke-Setup $setup '/MERGETASKS=!desktopicon'
+  $icons = Get-IconCount
+  Check "no Stikfix icon on the desktop (found: $icons)" ($icons -eq 0)
+  Check "the $Version host runs again" ((Get-HostVersion) -eq $Version)
+}
+
+function Uninstall-Stikfix {
+  Invoke-Setup "$app\unins000.exe"
+  # The uninstaller continues in a copy of itself.
+  foreach ($try in 1..30) { if (Test-Path "$app\unins000.exe") { Start-Sleep 1 } }
+  foreach ($key in $policies) { Check "no stikfix entry in $key" (-not ((Get-Entries $key) -match "^($newId|$oldId);")) }
+  Check 'the host is stopped' (-not (Get-Process stikfix-host -ErrorAction SilentlyContinue))
+  Check 'the host program is gone' (-not (Test-Path "$app\stikfix-host.exe"))
+  Check 'the note is untouched' ((Get-Content "$notes\notes\0001-test.md") -eq 'keep me')
+}
+
 Write-Host "`n== 1.7.1, beside another extension's policy entry"
 New-Item $policies[0] -Force | Out-Null
 New-ItemProperty $policies[0] -Name '1' -Value $otherEntry | Out-Null
@@ -79,29 +109,35 @@ Check-Program "$app\unins000.exe"
 Check 'the extension folder has the new version' ((Get-Content "$app\extension\manifest.json" | ConvertFrom-Json).version -eq $Version)
 Check 'the unused .crx is gone' (-not (Test-Path "$app\stikfix.crx"))
 Check 'the notes folder is remembered' ((Get-ItemProperty HKLM:\Software\Stikfix).NotesRoot -eq $notes)
-$menu = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs"
-Check 'the Start menu has a Stikfix folder' (Test-Path "$menu\Stikfix\Stikfix Host.lnk")
-Check 'the "(Default)" folder of 1.7.1 has no stikfix entry left' (-not (Test-Path "$menu\(Default)\*Stikfix*"))
-function Get-IconCount { @("$env:PUBLIC\Desktop", [Environment]::GetFolderPath('Desktop') | Where-Object { Test-Path "$_\Stikfix Host.lnk" }).Count }
-$icons = Get-IconCount
-Check "one Stikfix icon on the desktop (found: $icons)" ($icons -eq 1)
+Check-Shortcuts
 & "$app\stikfix-host.exe" doctor | Out-Host
-
-Write-Host "`n== Again, without the desktop icon"
-Invoke-Setup $setup '/MERGETASKS=!desktopicon'
-$icons = Get-IconCount
-Check "no Stikfix icon on the desktop (found: $icons)" ($icons -eq 0)
-Check "the $Version host runs again" ((Get-HostVersion) -eq $Version)
+Update-WithoutIcon
 
 Write-Host "`n== Uninstall"
-Invoke-Setup "$app\unins000.exe"
-# The uninstaller continues in a copy of itself.
-foreach ($try in 1..30) { if (Test-Path "$app\unins000.exe") { Start-Sleep 1 } }
-foreach ($key in $policies) { Check "no stikfix entry in $key" (-not ((Get-Entries $key) -match "^($newId|$oldId);")) }
+Uninstall-Stikfix
 Check "the other extension's entry is still there" ((Get-Entries $policies[0]) -contains $otherEntry)
-Check 'the host is stopped' (-not (Get-Process stikfix-host -ErrorAction SilentlyContinue))
-Check 'the host program is gone' (-not (Test-Path "$app\stikfix-host.exe"))
-Check 'the note is untouched' ((Get-Content "$notes\notes\0001-test.md") -eq 'keep me')
+
+if (-not $From) {
+  # After a release this is the version that people have, and update from.
+  $latest = Invoke-RestMethod 'https://github.com/omernesh/stikfix/releases/latest/download/latest.json'
+  if ([version] $latest.version -gt '1.7.1' -and [version] $latest.version -lt $Version) {
+    $From = "$env:TEMP\stikfix-setup-$($latest.version).exe"
+    Invoke-WebRequest $latest.url -OutFile $From[0]
+  }
+}
+foreach ($file in $From) {
+  $before = (Get-Item $file).VersionInfo.ProductVersion.Trim()
+  Write-Host "`n== $before, then upgrade to $Version"
+  Invoke-Setup $file
+  Check "the $before host runs" ((Get-HostVersion) -eq $before)
+  Invoke-Setup $setup
+  Check "the $Version host runs" ((Get-HostVersion) -eq $Version)
+  foreach ($key in $policies) { Check "extension once in $key" (@((Get-Entries $key) -like "$newId;*").Count -eq 1) }
+  Check 'the notes folder is remembered' ((Get-ItemProperty HKLM:\Software\Stikfix).NotesRoot -eq $notes)
+  Check-Shortcuts
+  Update-WithoutIcon
+  Uninstall-Stikfix
+}
 
 if ($script:failed) { throw "$script:failed checks failed" }
 Write-Host "`nAll checks passed."

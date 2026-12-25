@@ -27,6 +27,7 @@
     "lib/pin-position.ts",
     "lib/review-notes.ts",
     "lib/error-toast.ts",
+    "lib/send-toasts.ts",
     "lib/payload-size.ts",
     "lib/thumbnail-number.ts",
     "lib/drafts.ts",

@@ -28,7 +28,7 @@ import { buildContextSummary } from '../../lib/element-context.js';
 import type { ElementContext } from '../../lib/types.js';
 import { enterMarqueeMode } from './marquee.js';
 import { enterDrawMode } from './draw.js';
-import { clearSendErrors, untilNextSend } from './toast.js';
+import { sendToasts } from '../../lib/send-toasts.js';
 import { mapSendOutcome } from '../../lib/error-toast.js';
 import type { SendOutcome } from '../../lib/error-toast.js';
 import { exceedsBodyCap } from '../../lib/payload-size.js';
@@ -555,9 +555,8 @@ function _doSend(
   showToastFn: (msg: string, isError: boolean, details?: string) => void,
   onSent?: () => void
 ): void {
-  clearSendErrors(sendBtn);
-  const showSaved = showToastFn; // may say that git sync fails; that stays
-  showToastFn = untilNextSend(showToastFn, sendBtn);
+  const toasts = sendToasts(showToastFn, sendBtn.getRootNode() as ShadowRoot);
+  showToastFn = toasts.failed;
   sendBtn.disabled = true;
   sendBtn.textContent = 'Sending…';
   cancelBtn.disabled = true;
@@ -630,7 +629,7 @@ function _doSend(
           if (resp.ok) {
             const outcome: SendOutcome = { kind: 'ok', file: resp.file, serial: resp.serial, syncError: resp.syncError };
             const spec = mapSendOutcome(outcome);
-            showSaved(spec.message, spec.isError, spec.details);
+            toasts.saved(spec.message, spec.isError, spec.details);
             forgetDraft(textarea);
             _doClose(onDismiss);
             // Phase 6: notify after-Send hook (pin re-fetch) — called AFTER dismiss
@@ -1067,9 +1066,8 @@ function _doElementSend(
   onSent?: () => void
 ): void {
   // Step 1: disable controls
-  clearSendErrors(sendBtn);
-  const showSaved = showToastFn; // may say that git sync fails; that stays
-  showToastFn = untilNextSend(showToastFn, sendBtn);
+  const toasts = sendToasts(showToastFn, sendBtn.getRootNode() as ShadowRoot);
+  showToastFn = toasts.failed;
   sendBtn.disabled = true;
   sendBtn.textContent = 'Sending…';
   discardBtn.disabled = true;
@@ -1216,7 +1214,7 @@ function _doElementSend(
             if (resp.ok) {
               const outcome: SendOutcome = { kind: 'ok', file: resp.file, serial: resp.serial, syncError: resp.syncError };
               const spec = mapSendOutcome(outcome);
-              showSaved(spec.message, spec.isError, spec.details);
+              toasts.saved(spec.message, spec.isError, spec.details);
               forgetDraft(textarea);
               _doClose(onDismiss);
               // Sticky-picker UX: re-arm pick mode after a successful element Send

@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Windows installer: unticking the desktop icon in an update also removes the icon that is already there.
 - If you choose "Allow" on a page where the browser permits no extensions, the popup opens and says so. Before, nothing happened.
-- "Note saved, but git sync is failing" stays on the page when you send the next note. Only the error of a failed send goes away.
+- "Note saved, but git sync is failing" stays on the page until the next note is saved. Before, it already went away when you clicked "Send".
 
 ## [1.10.0] - Unreleased
 
