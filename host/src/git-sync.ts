@@ -432,8 +432,17 @@ const FETCH_AGAIN_MS = 10 * 60_000;
 /** Notes that are being sent wait for a fetch, so a dead connection must not hold them long. */
 const FETCH_TIMEOUT_MS = 2 * 60_000;
 
-/** Nobody asked for this at this moment, so no window may pop up and ask for a password. */
-const NO_QUESTIONS = { GCM_INTERACTIVE: 'never', SSH_ASKPASS_REQUIRE: 'never' };
+/**
+ * Nobody asked for this at this moment, so no window may pop up and ask for a password.
+ * An empty GIT_ASKPASS also turns off core.askPass and SSH_ASKPASS, which git asks after it.
+ */
+const NO_QUESTIONS = { GCM_INTERACTIVE: 'never', GIT_ASKPASS: '', SSH_ASKPASS_REQUIRE: 'never' };
+
+/** Without questions ssh ends by itself. An ssh command of the owner's stays: it may be another program. */
+async function quietSsh(repo: Repo): Promise<Record<string, string>> {
+  const own = process.env['GIT_SSH_COMMAND'] || process.env['GIT_SSH'] || (await repo.ask(['config', 'core.sshCommand']));
+  return own ? {} : { GIT_SSH_COMMAND: 'ssh -o BatchMode=yes -o ConnectTimeout=60' };
+}
 
 const fetchByRoot = new Map<string, { status: GitSyncStatus | null; notBefore: number }>();
 
@@ -452,29 +461,32 @@ export function fetchNotesIfDue(args: { root: string; notesDir: string }, now = 
 /**
  * Fetch, then take over notes that others pushed, and nothing else: up to the first
  * commit that changes anything outside notes/. Their code comes only with the owner's own
- * `git pull`. The commits are taken as they are, not copied, so that pull has nothing to
- * combine twice.
+ * `git pull`.
+ *
+ * The branch only moves forward along commits that are on the remote. With unpushed commits
+ * that would take a commit of our own on top of the owner's, and their next
+ * `git commit --amend` would end up in it. So then the notes wait for their pull.
  *
  * The files change with `git merge --ff-only`: git itself refuses, before it touches
  * anything, if a file the owner has changed would be overwritten.
  */
-export function fetchNotes(args: { root: string; notesDir: string }): Promise<void> {
+export function fetchNotes(args: { root: string; notesDir: string; timeoutMs?: number }): Promise<void> {
   const { root, notesDir } = args;
   const next = gitQueue.then(async () => {
     let error: string | undefined;
     try {
       if (await isGitRepo(root)) {
         await mkdir(notesDir, { recursive: true }); // git doesn't keep an empty folder
-        error = await takeOverNotes(await Repo.open(runGit, notesDir));
+        error = await takeOverNotes(await Repo.open(runGit, notesDir), args.timeoutMs ?? FETCH_TIMEOUT_MS);
       } else {
         error = NOT_A_GIT_REPO;
       }
     } catch (err) {
-      const e = err as { message?: string; stderr?: string };
-      error = e.stderr?.trim() || e.message || String(err);
+      const e = err as { message?: string; stderr?: string; killed?: boolean };
+      error = e.killed ? NO_ANSWER : e.stderr?.trim() || e.message || String(err);
     }
     const at = Date.now();
-    const wait = error === undefined || error === CODE_FIRST ? FETCH_EVERY_MS : FETCH_AGAIN_MS;
+    const wait = error === undefined || error === CODE_FIRST || error === UNPUSHED ? FETCH_EVERY_MS : FETCH_AGAIN_MS;
     fetchByRoot.set(root, { status: { ok: error === undefined, ...(error ? { error } : {}), at }, notBefore: at + wait });
   });
   gitQueue = next.catch(() => {});
@@ -482,14 +494,16 @@ export function fetchNotes(args: { root: string; notesDir: string }): Promise<vo
 }
 
 const CODE_FIRST = 'newer notes came after changes to the code. Run "git pull" to get both';
+const UNPUSHED = 'newer notes wait, because you have commits that are not pushed. Run "git pull" to get the notes';
+const NO_ANSWER = 'the remote did not answer in time. stikfix tries again by itself. If the project is very large, run "git pull" once';
 
 /** Returns what is still missing, if anything. */
-async function takeOverNotes(repo: Repo): Promise<string | undefined> {
+async function takeOverNotes(repo: Repo, timeoutMs: number): Promise<string | undefined> {
   const branch = await repo.ask(['symbolic-ref', '-q', 'HEAD']);
   if (!branch) return 'no branch is checked out';
   const target = await repo.pushTarget(branch);
   // Not into FETCH_HEAD: the owner may be between "git fetch" and "git merge FETCH_HEAD".
-  await repo.git(['fetch', '-q', '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head', target.remote, target.ref], NO_QUESTIONS, FETCH_TIMEOUT_MS);
+  await repo.git(['fetch', '-q', '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head', target.remote, target.ref], { ...NO_QUESTIONS, ...(await quietSsh(repo)) }, timeoutMs);
 
   const head = await repo.git(['rev-parse', branch]);
   const remoteHead = await repo.git(['rev-parse', '--verify', '-q', `${target.tracking}^{commit}`]);
@@ -497,27 +511,29 @@ async function takeOverNotes(repo: Repo): Promise<string | undefined> {
   if (!base) return 'this branch and the remote share no history';
   if (base === remoteHead) return undefined;
 
+  const notesMissing = () =>
+    repo.git(['rev-list', '-n', '1', '--no-merges', `${branch}..${remoteHead}`, '--', `:(top,literal)${repo.notes}`]);
+  if (base !== head) return (await notesMissing()) ? UNPUSHED : undefined;
+
   const code = await repo.git(['rev-list', '--first-parent', '--reverse', `${head}..${remoteHead}`, ...repo.outsideNotes]);
   const tip = code ? await repo.ask(['rev-parse', '--verify', '-q', `${code.split('\n')[0]}^1`]) : remoteHead;
   if (tip) await takeOver(repo, branch, head, tip);
 
-  const missing = code && (await repo.git(['rev-list', '-n', '1', '--no-merges', `${branch}..${remoteHead}`, '--', `:(top,literal)${repo.notes}`]));
-  return missing ? CODE_FIRST : undefined;
+  return code && (await notesMissing()) ? CODE_FIRST : undefined;
 }
 
 async function takeOver(repo: Repo, branch: string, head: string, tip: string): Promise<void> {
-  const base = (await repo.ask(['merge-base', tip, head]))?.split('\n')[0];
-  if (!base || base === tip) return;
+  if (tip === head || (await repo.ask(['merge-base', '--is-ancestor', head, tip])) === null) return;
   // A merged side branch may still bring code along.
-  if (await repo.git(['diff-tree', '-r', '--name-only', base, tip, ...repo.outsideNotes])) return;
+  if (await repo.git(['diff-tree', '-r', '--name-only', head, tip, ...repo.outsideNotes])) return;
 
-  const next = base === head ? tip : await mergeNotes(repo, base, head, tip);
   if ((await repo.ask(['symbolic-ref', '-q', 'HEAD'])) !== branch) return; // switched meanwhile: next time
   try {
     // The owner's hooks are for their own pulls. No autostash: their changes stay where they are.
-    await repo.git(['-c', 'core.hooksPath=/dev/null', '-c', 'gc.auto=0', 'merge', '-q', '--ff-only', '--no-autostash', next]);
+    await repo.git(['-c', 'core.hooksPath=/dev/null', '-c', 'gc.auto=0', 'merge', '-q', '--ff-only', '--no-autostash', tip]);
   } catch (err) {
     const said = String((err as { stderr?: string }).stderr ?? '');
+    if (/not possible to fast-forward|diverging branches/i.test(said)) return; // a commit was made meanwhile: next time
     if (!/would be overwritten/i.test(said)) throw err;
     throw new Error('you and someone else changed the same note. Commit your change, then run "git pull"');
   }

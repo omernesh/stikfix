@@ -73,6 +73,8 @@ const FROM_HOST: Array<[prefix: string, addition: string]> = [
   ['this branch and the remote share no history', 'Check with "git remote -v" that the remote is the right one'],
   ['no branch is checked out', 'Check one out, then your next note syncs both'],
   ['newer notes came after changes to the code', ''],
+  ['newer notes wait', ''],
+  ['the remote did not answer in time', ''],
   ['you and someone else changed the same note', ''],
   ['the branch was switched while the note was being committed', 'Your next note syncs as usual'],
 ];

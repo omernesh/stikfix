@@ -5,10 +5,14 @@
 
 import { describe, test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { gitSyncNote, fetchNotes, fetchNotesIfDue, getLastFetchStatus, getLastGitSyncStatus, isGitRepo, NOT_A_GIT_REPO, __resetGitSyncStateForTests } from '../src/git-sync.js';
 
 let base: string;
@@ -29,6 +33,12 @@ async function capture(root: string, file: string): Promise<void> {
   mkdirSync(notesDir, { recursive: true });
   writeFileSync(join(notesDir, file), `note from ${file}\n`);
   await gitSyncNote({ root, notesDir, serial: Number(file.slice(0, 4)) });
+}
+
+/** GIT_ASKPASS, which editors set, comes before the other ways to ask. */
+function withoutAskpass(): NodeJS.ProcessEnv {
+  const { GIT_ASKPASS: _, ...env } = process.env;
+  return env;
 }
 
 /** Git for Windows checks text files out with CRLF by default. */
@@ -315,32 +325,64 @@ describe('git-sync between two computers', () => {
       assert.equal(git(desktop, 'rev-parse', 'HEAD'), before, 'nothing new, nothing done');
     });
 
-    for (const pull of ['--no-rebase', '--rebase']) {
-      test(`with unpushed work of my own, then a change by a teammate and pull ${pull}`, async () => {
-        push(desktop, 'mine.txt', 'pushed\n');
-        writeFileSync(join(desktop, 'app.txt'), 'my own commit\n');
-        git(desktop, 'commit', '-qam', 'wip');
-        const wip = git(desktop, 'rev-parse', 'HEAD');
-        git(laptop, 'pull', '-q');
-        await capture(laptop, N1);
-        assert.equal((await fetchHere())?.error, undefined);
-        assert.ok(here(N1));
-        git(desktop, 'merge-base', '--is-ancestor', wip, 'HEAD');
-        assert.doesNotMatch(log(), /wip/, 'fetching sends nothing');
+    test('with unpushed commits the branch stays as it is, and an amended change survives a rebase', async () => {
+      writeFileSync(join(desktop, 'mine.txt'), 'one\n');
+      git(desktop, 'add', '.');
+      git(desktop, 'commit', '-qm', 'wip');
+      const wip = git(desktop, 'rev-parse', 'HEAD');
+      assert.equal((await fetchHere())?.ok, true, 'without new notes there is nothing to say');
+      push(laptop, 'app.txt', 'v2\n');
+      assert.equal((await fetchHere())?.ok, true, 'nor when only their code is new');
+      await capture(laptop, N1);
+      assert.match((await fetchHere())?.error ?? '', /not pushed.*git pull/);
+      assert.equal(git(desktop, 'rev-parse', 'HEAD'), wip);
+      assert.ok(!here(N1));
 
-        await capture(desktop, N2);
-        ok(desktop);
-        assert.doesNotMatch(log(), /wip/);
-        git(laptop, 'pull', '-q');
-        writeFileSync(join(laptop, 'notes', N1), 'resolved\n');
-        push(laptop, 'other.txt', 'theirs\n');
-        git(desktop, 'pull', '-q', '--no-edit', pull);
-        assert.equal(textOf(join(desktop, 'notes', N1)), 'resolved\n');
-        assert.equal(git(desktop, 'status', '--porcelain'), '');
-        git(desktop, 'push', '-q');
-        assert.equal(onRemote('app.txt'), 'my own commit');
-      });
-    }
+      writeFileSync(join(desktop, 'mine.txt'), 'two\n');
+      git(desktop, 'commit', '-qa', '--amend', '--no-edit');
+      git(desktop, 'pull', '-q', '--rebase');
+      assert.equal(textOf(join(desktop, 'mine.txt')), 'two\n');
+      assert.ok(here(N1));
+      assert.equal((await fetchHere())?.ok, true);
+      assert.doesNotMatch(log(), /wip/, 'fetching sends nothing');
+    });
+
+    test('no password program is started, and a remote that does not answer is named', async () => {
+      const asked = join(base, 'asked').replaceAll('\\', '/');
+      const askpass = join(base, 'askpass.sh').replaceAll('\\', '/');
+      writeFileSync(askpass, `#!/bin/sh\ntouch '${asked}'\necho x\n`, { mode: 0o755 });
+      let answer = true;
+      const server = createServer((_req, res) => {
+        if (answer) res.writeHead(401, { 'www-authenticate': 'Basic realm="x"' }).end();
+      }).listen(0, '127.0.0.1');
+      await once(server, 'listening');
+      const saved = process.env['SSH_ASKPASS'];
+      try {
+        const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/x.git`;
+        git(desktop, 'remote', 'set-url', 'origin', url);
+        git(desktop, 'config', 'credential.helper', '');
+        for (const where of ['core.askPass', 'SSH_ASKPASS']) {
+          if (where === 'core.askPass') git(desktop, 'config', 'core.askPass', askpass);
+          else {
+            git(desktop, 'config', '--unset', 'core.askPass');
+            process.env['SSH_ASKPASS'] = askpass;
+          }
+          await assert.rejects(promisify(execFile)('git', ['fetch'], { cwd: desktop, env: withoutAskpass() }));
+          assert.ok(existsSync(asked), `${where}: git itself does ask`);
+          rmSync(asked);
+          assert.match((await fetchHere())?.error ?? '', /could not read Username|Authentication failed/i);
+          assert.ok(!existsSync(asked), where);
+        }
+        answer = false;
+        await fetchNotes({ root: desktop, notesDir: join(desktop, 'notes'), timeoutMs: 1500 });
+        assert.match(getLastFetchStatus(desktop)?.error ?? '', /did not answer in time/);
+      } finally {
+        if (saved === undefined) delete process.env['SSH_ASKPASS'];
+        else process.env['SSH_ASKPASS'] = saved;
+        server.closeAllConnections();
+        server.close();
+      }
+    });
 
     test("a teammate's code never comes along, and later notes wait for my pull", async () => {
       await capture(laptop, N1);
@@ -391,7 +433,7 @@ describe('git-sync between two computers', () => {
       assert.equal(git(desktop, 'rev-parse', 'HEAD'), before);
 
       git(desktop, 'commit', '-qam', 'mine');
-      assert.match((await fetchHere())?.error ?? '', /same note was changed/);
+      assert.match((await fetchHere())?.error ?? '', /not pushed/);
       assert.equal(readFileSync(join(desktop, 'notes', N1), 'utf8'), 'my text\n');
       assert.equal(git(desktop, 'status', '--porcelain'), '');
     });
@@ -421,6 +463,8 @@ describe('git-sync between two computers', () => {
       assert.equal(git(desktop, 'rev-parse', 'HEAD'), head);
       assert.ok(existsSync(join(desktop, '.git', 'MERGE_HEAD')), 'my merge is still open');
       git(desktop, 'commit', '-qm', 'merged');
+      assert.match((await fetchHere())?.error ?? '', /not pushed/);
+      git(desktop, 'reset', '-q', '--hard', '@{u}~1');
       assert.equal((await fetchHere())?.ok, true);
       assert.ok(here(N2));
     });

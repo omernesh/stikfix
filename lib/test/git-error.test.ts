@@ -151,5 +151,7 @@ describe('explainFetchError', () => {
     }
     assert.equal(explainFetchError('no branch is checked out').text, 'No branch is checked out. Check one out.');
     assert.match(explainFetchError('newer notes came after changes to the code. Run "git pull" to get both').text, /^Newer notes .* both\.$/);
+    assert.equal(explainFetchError('newer notes wait, because x. Run "git pull" to get the notes').details, undefined);
+    assert.equal(explainFetchError('the remote did not answer in time. stikfix tries again by itself').text, 'The remote did not answer in time. stikfix tries again by itself.');
   });
 });

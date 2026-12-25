@@ -212,8 +212,10 @@ desktop, and your agent sees it there.
   without "Sync notes to git", needs git 2.29 or newer, and sends nothing.
   It takes only commits that change nothing but notes. If a teammate pushed code
   first, later notes wait until you run `git pull`; the popup tells you. Your own
-  changes are never overwritten. If you have unpushed commits, the notes come in
-  as a small merge commit on your branch.
+  changes are never overwritten. With unpushed commits of your own, new notes
+  wait until you run `git pull`; the popup tells you that too. As with every
+  background fetch, `git push --force-with-lease` no longer protects against
+  pushes that you have not seen. Add `--force-if-includes` to it.
 - **Update both parts:** after updating the host, update the extension too.
   The new host does not sync notes from extension 1.7.1 or older.
 - **When a sync fails,** the note is still saved on your computer, and stikfix
