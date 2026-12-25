@@ -16,12 +16,12 @@
  * This file MUST NOT fetch 127.0.0.1/localhost — all HTTP is the SW's job.
  */
 
-import { SFX_MSG, SFX_LIST_RECENT, SFX_START_HOST, isLaunchable } from '../../lib/types.js';
+import { SFX_MSG, SFX_GET_GIT_STATUS, SFX_LIST_RECENT, SFX_START_HOST, isLaunchable } from '../../lib/types.js';
 import type { HostEntry, MsgPairNative, MsgListRecent, MsgStartHost, RecentProject, MsgListRecentResponse } from '../../lib/types.js';
-import { sfxPrefs, loadGitSync } from '../../lib/storage.js';
+import { sfxOriginMap, sfxPrefs, loadGitSync } from '../../lib/storage.js';
 import { explainFetchError, explainSyncError } from '../../lib/git-error.js';
 import { gitSyncEnabled, withGitSync } from '../../lib/git-sync-prefs.js';
-import { hostRoot } from '../../lib/host-match.js';
+import { hostRoot, samePath } from '../../lib/host-match.js';
 import { connectHelp, startFailedHelp, type ConnectHelp, type ConnectState } from '../../lib/connect-help.js';
 import { enterReviewError, pageProblem } from '../../lib/page-help.js';
 
@@ -183,11 +183,15 @@ async function renderRecent(): Promise<void> {
     return;
   }
 
+  // A running host also writes the notes of sites that were given another folder.
+  const served = connect?.connected.length ? Object.values(await sfxOriginMap.getValue().catch(() => ({}))) : [];
+
   // Clear and rebuild the list
   recentListEl.replaceChildren();
 
   for (const project of recent) {
-    const isLive = connect?.connected.includes(project.name) ?? false;
+    const ownHost = connect?.connected.includes(project.name) ?? false;
+    const isLive = ownHost || served.some((folder) => samePath(folder, project.root));
     const launchable = isLaunchable(project);
     const displayPath = project.notesDir || project.root || '';
 
@@ -233,7 +237,7 @@ async function renderRecent(): Promise<void> {
     row.appendChild(infoCol);
 
     // Quick-connect click handler (only when root is available)
-    if (isLaunchable(project)) {
+    if (isLaunchable(project) && (ownHost || !isLive)) {
       const launchableProject = project; // narrowed: RecentProject & { root: string }
       row.addEventListener('click', () => {
         void doQuickConnect(row, dot, infoCol, launchableProject);
@@ -464,7 +468,6 @@ hintsCheckbox.addEventListener('change', () => {
 // it and setActiveProject() keeps the checkbox and its hint in step.
 // ---------------------------------------------------------------------------
 
-const SFX_GET_GIT_STATUS = 'SFX_GET_GIT_STATUS';
 
 interface ActiveProject {
   tabId: number;

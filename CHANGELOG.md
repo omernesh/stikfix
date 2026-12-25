@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-26
+
+### Updating
+- As with 1.10.0: click the update in the tray icon, or run `npx --yes stikfix@latest init`. Your notes, folders and settings stay as they are.
+
+### Fixed
+
+- **"Sync notes to git" named a command that does not work.** For a new branch it said `git push -u`, which git refuses. It now names the whole command, for example `git push -u origin main`. Without a remote repository it says how to add one.
+- **The page now tells you right away when a note does not reach the remote.** Until now the first failure was not shown until your next note, and a problem you had already solved was shown once more.
+- After uninstalling with the Windows installer, Chrome and Edge could still say "managed by your organization", because an empty policy was left behind.
+- The popup showed a project as stopped although its notes were being saved.
+
+### Changed
+
+- The Windows installer: the last page now says how to get the extension. The page for the notes folder says that this is only the default, and that stikfix asks for each project's folder later.
+- The website, the README and the guide now explain the Windows warnings for the unsigned installer, and where Windows hides the stikfix icon. The website also has steps for GitHub, a second computer and removing stikfix.
+
 ## [1.11.0] - 2026-12-25
 
 ### Updating

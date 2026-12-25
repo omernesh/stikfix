@@ -313,10 +313,26 @@ describe('git-sync between two computers', () => {
   test('a branch without upstream is not published; says what to do', async () => {
     git(desktop, 'checkout', '-q', '-b', 'secret-feature');
     await capture(desktop, N1);
-    assert.match((await checkGitSyncStatus(desktop))?.error ?? '', /git push -u/);
+    assert.match((await checkGitSyncStatus(desktop))?.error ?? '', /git push -u origin secret-feature"/);
     assert.equal(git(base, '--git-dir=remote.git', 'branch', '--list', 'secret-feature'), '');
     git(desktop, 'push', '-qu', 'origin', 'secret-feature');
     assert.equal((await checkGitSyncStatus(desktop))?.ok, true, 'done as told, so the message goes away');
+  });
+
+  test('the command it names works, also when the remote is called something else', async () => {
+    git(desktop, 'checkout', '-q', '-b', 'team/one');
+    git(desktop, 'remote', 'rename', 'origin', 'company');
+    await capture(desktop, N1);
+    const command = /"git (push [^"]+)"/.exec((await checkGitSyncStatus(desktop))?.error ?? '')?.[1] ?? '';
+    assert.equal(command, 'push -u company team/one');
+    git(desktop, ...command.split(' '));
+    assert.equal((await checkGitSyncStatus(desktop))?.ok, true);
+  });
+
+  test('a project without a remote: says to create one first', async () => {
+    git(desktop, 'remote', 'remove', 'origin');
+    await capture(desktop, N1);
+    assert.match((await checkGitSyncStatus(desktop))?.error ?? '', /no remote repository yet.*git remote add origin.*git push -u origin main"/);
   });
 
   describe("fetching the others' notes", () => {
