@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [update, warning, npx]
+        mode: [update, hang]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -28,7 +28,7 @@ jobs:
           npm init -y | Out-Null; npm i playwright-core@1.56.1 --no-audit --no-fund
           $v = if ('${{ matrix.mode }}' -eq 'update') { '1.10.3' } else { '1.11.0' }
           Invoke-WebRequest "https://github.com/omernesh/stikfix/releases/download/v$v/stikfix-setup-$v.exe" -OutFile C:\walk\setup.exe
-          node new.cjs ${{ matrix.mode }} C:\walk\setup.exe
+          if ('${{ matrix.mode }}' -eq 'hang') { node hang.cjs } else { node new.cjs ${{ matrix.mode }} C:\walk\setup.exe }
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
