@@ -17,6 +17,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: windows-build-${{ github.ref }}
@@ -70,10 +71,13 @@ jobs:
           if ($LASTEXITCODE) { throw 'the installer was not built' }
 
       - name: Install, upgrade and uninstall
-        timeout-minutes: 15
+        timeout-minutes: 25
         env:
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.build.outputs.version }}
-        run: ./scripts/installer-test.ps1 -Version $env:VERSION
+        run: |
+          foreach ($x in ,@('51677278996','1.10.0')) { gh run download $x[0] -n "stikfix-$($x[1])" --dir "C:\from\$($x[1])" }
+          ./scripts/installer-test.ps1 -Version $env:VERSION -From (Get-ChildItem C:\from\*\*.exe).FullName
 
       - name: Collect the release files
         if: github.event_name == 'workflow_dispatch'
