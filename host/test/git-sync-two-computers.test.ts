@@ -62,7 +62,8 @@ describe('git-sync between two computers', () => {
     git(laptop, 'push', '-qu', 'origin', 'main');
     desktop = clone('desktop');
   });
-  afterEach(() => { rmSync(base, { recursive: true, force: true }); });
+  // Windows: git's connection program ends a moment after the test server.
+  afterEach(() => { rmSync(base, { recursive: true, force: true, maxRetries: 40, retryDelay: 250 }); });
 
   test('an unfinished file is not committed, and one that already was goes away with the next note', async () => {
     const temp = join(laptop, 'notes', '.0001-20260101-100000.md.3f0c1f0e-0000-4000-8000-000000000000.tmp');

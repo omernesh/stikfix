@@ -34,7 +34,7 @@ const FROM_GIT: Array<[RegExp, string]> = [
     'Your account may not push to the remote repository. Ask its owner for write access.',
   ],
   [
-    /could not resolve|failed to connect|couldn't connect|timed out|connection (refused|reset|closed)|network is unreachable|unable to access/i,
+    /could not resolve|failed to connect|couldn't connect|timed out|operation too slow|not responding|connection (refused|reset|closed)|network is unreachable|unable to access/i,
     'Git could not reach the remote. Check your internet connection. Your next note tries again and brings this one along.',
   ],
   [

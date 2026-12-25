@@ -176,7 +176,7 @@ class Repo {
   }
 
   async git(args: string[], env?: Record<string, string>, timeout?: number): Promise<string> {
-    const network = args[0] === 'push' || args[0] === 'fetch';
+    const network = timeout !== undefined || args[0] === 'push' || args[0] === 'fetch';
     const { stdout } = await this.run('git', args, {
       cwd: this.top,
       ...(env ? { env } : {}),
@@ -441,8 +441,14 @@ const NO_QUESTIONS = { GCM_INTERACTIVE: 'never', GIT_ASKPASS: '', SSH_ASKPASS_RE
 /** Without questions ssh ends by itself. An ssh command of the owner's stays: it may be another program. */
 async function quietSsh(repo: Repo): Promise<Record<string, string>> {
   const own = process.env['GIT_SSH_COMMAND'] || process.env['GIT_SSH'] || (await repo.ask(['config', 'core.sshCommand']));
-  return own ? {} : { GIT_SSH_COMMAND: 'ssh -o BatchMode=yes -o ConnectTimeout=60' };
+  return own ? {} : { GIT_SSH_COMMAND: 'ssh -o BatchMode=yes -o ConnectTimeout=60 -o ServerAliveInterval=30' };
 }
+
+/**
+ * On Windows, ending git leaves the program behind that talks to the remote. So git, like ssh
+ * above, gives up a dead connection by itself before FETCH_TIMEOUT_MS.
+ */
+const GIVE_UP = ['-c', 'http.lowSpeedLimit=1', '-c', 'http.lowSpeedTime=90'];
 
 const fetchByRoot = new Map<string, { status: GitSyncStatus | null; notBefore: number }>();
 
@@ -503,7 +509,7 @@ async function takeOverNotes(repo: Repo, timeoutMs: number): Promise<string | un
   if (!branch) return 'no branch is checked out';
   const target = await repo.pushTarget(branch);
   // Not into FETCH_HEAD: the owner may be between "git fetch" and "git merge FETCH_HEAD".
-  await repo.git(['fetch', '-q', '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head', target.remote, target.ref], { ...NO_QUESTIONS, ...(await quietSsh(repo)) }, timeoutMs);
+  await repo.git([...GIVE_UP, 'fetch', '-q', '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head', target.remote, target.ref], { ...NO_QUESTIONS, ...(await quietSsh(repo)) }, timeoutMs);
 
   const head = await repo.git(['rev-parse', branch]);
   const remoteHead = await repo.git(['rev-parse', '--verify', '-q', `${target.tracking}^{commit}`]);

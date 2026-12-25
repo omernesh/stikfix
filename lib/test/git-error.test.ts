@@ -14,6 +14,7 @@ describe('explainSyncError', () => {
     ["remote: Repository not found.\nfatal: repository 'https://example.com/a.git/' not found", /did not find/],
     ["remote: Permission to a/b.git denied to c.\nfatal: unable to access 'https://example.com/a/b.git/': The requested URL returned error: 403", /write access/],
     ["fatal: unable to access 'https://example.com/a.git/': Could not resolve host: example.com", /internet connection/],
+    ["fatal: unable to access 'https://example.com/a.git/': Operation too slow. Less than 1 bytes/sec transferred the last 90 seconds", /internet connection/],
     ['ssh: connect to host example.com port 22: Connection timed out\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights', /internet connection/],
     ["fatal: Unable to create '/a/.git/index.lock': File exists.\n\nAnother git process seems to be running in this repository", /Another git program/],
     ['error: gpg failed to sign the data\nfatal: failed to write commit object', /sign the commit/],
