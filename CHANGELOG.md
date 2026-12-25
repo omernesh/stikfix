@@ -5,6 +5,13 @@ All notable changes to **stikfix** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- Windows installer: unticking the desktop icon in an update also removes the icon that is already there.
+- If you choose "Allow" on a page where the browser permits no extensions, the popup opens and says so. Before, nothing happened.
+- "Note saved, but git sync is failing" stays on the page when you send the next note. Only the error of a failed send goes away.
+
 ## [1.10.0] - Unreleased
 
 ### Updating

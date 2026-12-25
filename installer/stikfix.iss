@@ -76,6 +76,8 @@ Type: files; Name: "{commonprograms}\(Default)\Uninstall Stikfix.lnk"
 Type: dirifempty; Name: "{commonprograms}\(Default)"
 ; Up to 1.9.0 the host made a second desktop shortcut, without the icon.
 Type: files; Name: "{userdesktop}\Stikfix Host.lnk"
+; Unticked in an update: setup itself only leaves out the icon, it does not remove the old one.
+Type: files; Name: "{autodesktop}\Stikfix Host.lnk"; Tasks: not desktopicon
 
 [Icons]
 Name: "{group}\Stikfix Host";         Filename: "{sys}\wscript.exe"; Parameters: "//Nologo ""{%USERPROFILE}\.local\share\stikfix\stikfix-host.vbs"""; IconFilename: "{app}\stikfix.ico"

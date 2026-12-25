@@ -82,9 +82,16 @@ Check 'the notes folder is remembered' ((Get-ItemProperty HKLM:\Software\Stikfix
 $menu = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs"
 Check 'the Start menu has a Stikfix folder' (Test-Path "$menu\Stikfix\Stikfix Host.lnk")
 Check 'the "(Default)" folder of 1.7.1 has no stikfix entry left' (-not (Test-Path "$menu\(Default)\*Stikfix*"))
-$icons = @("$env:PUBLIC\Desktop", [Environment]::GetFolderPath('Desktop') | Where-Object { Test-Path "$_\Stikfix Host.lnk" })
-Check "one Stikfix icon on the desktop (found: $($icons.Count))" ($icons.Count -eq 1)
+function Get-IconCount { @("$env:PUBLIC\Desktop", [Environment]::GetFolderPath('Desktop') | Where-Object { Test-Path "$_\Stikfix Host.lnk" }).Count }
+$icons = Get-IconCount
+Check "one Stikfix icon on the desktop (found: $icons)" ($icons -eq 1)
 & "$app\stikfix-host.exe" doctor | Out-Host
+
+Write-Host "`n== Again, without the desktop icon"
+Invoke-Setup $setup '/MERGETASKS=!desktopicon'
+$icons = Get-IconCount
+Check "no Stikfix icon on the desktop (found: $icons)" ($icons -eq 0)
+Check "the $Version host runs again" ((Get-HostVersion) -eq $Version)
 
 Write-Host "`n== Uninstall"
 Invoke-Setup "$app\unins000.exe"
