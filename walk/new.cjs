@@ -150,6 +150,30 @@ async function journey() {
   });
   await uninstall(app);
 }
+const regs = (when) => { for (const k of ['Policies\\Google\\Chrome', 'Policies\\Microsoft\\Edge', 'Policies\\BraveSoftware', 'Stikfix', 'Policies\\Google']) log('   reg', when, k, ':', sh(`reg query "HKLM\\Software\\${k}" /s`).replace(/\s+/g, ' ').slice(0, 400)); };
+async function chromeState(tag) { await openChrome(); await ctx.pages()[0].goto('chrome://policy').catch(() => {}); await sleep(3000); await shot(tag + '-policy'); await ctx.pages()[0].goto('chrome://extensions'); await sleep(2500); await shot(tag + '-extensions'); await closeChrome(); }
+async function warning() {
+  regs('before'); await step('Chrome before stikfix', () => chromeState('before'));
+  await step('The Windows warning', async () => {
+    const f = DL + '\\stikfix-setup-1.11.0.exe'; fs.copyFileSync(setup, f); fs.writeFileSync(f + ':Zone.Identifier', '[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://github.com/omernesh/stikfix/releases/download/v1.11.0/stikfix-setup-1.11.0.exe\r\n');
+    spawn('explorer.exe', [f], { detached: true, stdio: 'ignore' }); await sleep(12000); await shot('warning'); log('   windows:', await ui('wins')); log('   names:', (await all('SmartScreen|protected|Security|Windows')).replace(/\n/g, ' ; ').slice(0, 900));
+    if (await ui('has', { match: 'More info', wait: 2 })) { await ui('click', { match: 'More info' }); await sleep(1500); await shot('more-info'); await ui('click', { match: 'Run anyway' }); } else if (await ui('has', { match: '^&?Run$', role: 'Button', wait: 1 })) await ui('click', { match: '^&?Run$', role: 'Button' });
+    await sleep(3000); if (!(await all('Setup'))) spawn(setup, [], { detached: true, stdio: 'ignore' }); await wizard();
+  });
+  regs('installed'); await step('Uninstall', async () => { spawn(PF + '\\Stikfix\\unins000.exe', ['/VERYSILENT'], { detached: true, stdio: 'ignore' }); await sleep(12000); });
+  regs('after'); await step('Chrome after stikfix', () => chromeState('after'));
+}
+async function npx() {
+  fs.mkdirSync(`${DESK}\\myapp`, { recursive: true }); serve(3000, 'My app', '#eef'); const env = { ...process.env }; const run = (v, c = 'init') => sh(`npx --yes stikfix@${v} ${c} 2>&1`, HOME);
+  await step('The command, older version', async () => { log(run('1.10.3')); await shot('desktop'); });
+  await step('The desktop icon', async () => { spawn('explorer.exe', [DESK + '\\Stikfix Host.lnk'], { detached: true, stdio: 'ignore' }); await sleep(8000); await shot('host-icon'); log('   windows:', await ui('wins'), sh('curl -s http://127.0.0.1:39240/status')); await ui('click', { name: 'OK', role: 'Button', wait: 1 }).catch(() => {}); });
+  await step('Load the extension', async () => {
+    await openChrome(); const p = ctx.pages()[0]; await p.goto('chrome://extensions'); await sleep(3000); await p.locator('#devMode').click(); await sleep(1000); await p.locator('#loadUnpacked').click(); await sleep(3000); await ui('keys', { keys: HOME + '\\stikfix-extension' }); await sleep(800); await ui('click', { name: 'Select Folder', role: 'Button' }); await sleep(5000); await shot('loaded');
+  });
+  let p; await step('First note', async () => { p = await ctx.newPage(); await p.goto('http://localhost:3000/'); await p.bringToFront(); await sleep(1000); await openPopup(); await shot('popup'); await review(p, 'npx'); await newNote(p, 'First'); await p.locator('#sfx-card-send').click(); await pickFolder('myapp'); log('   says:', await toasts(p)); await sleep(1000); await openPopup(); await shot('popup-old'); await ui('keys', { keys: '{ESC}' }); });
+  await step('Update with the same command', async () => { log(run('latest')); await sleep(15000); await p.bringToFront(); await shot('after-update'); await openPopup(); await sleep(1500); await shot('popup-new'); await ui('keys', { keys: '{ESC}' }); log(sh('curl -s http://127.0.0.1:39240/status')); });
+  await step('Uninstall', async () => { log(run('latest', 'uninstall')); await shot('uninstalled'); log(sh('curl -s http://127.0.0.1:39240/status'), fs.readdirSync(HOME).join(' '), '|', fs.readdirSync(DESK).join(' ')); });
+}
 async function uninstall(app) {
   await step('Uninstall from the Windows settings', async () => {
     spawn('explorer.exe', ['ms-settings:appsfeatures'], { detached: true, stdio: 'ignore' }); await sleep(8000); await shot('settings-apps'); log('   entry:', (await all('Settings')).split('\n').filter((x) => /stikfix/i.test(x)).join(' ; ')); sh('taskkill /F /IM SystemSettings.exe');
@@ -166,8 +190,8 @@ async function update() {
   let p;
   await step('A note with the older version', async () => { p = await ctx.newPage(); await p.goto('http://localhost:3000/'); await p.bringToFront(); await sleep(1000); await openPopup(); await review(p, 'old'); await newNote(p, 'Written with the older version'); await p.locator('#sfx-card-send').click(); await pickFolder('myapp'); log('   says:', await toasts(p)); await popupSays('popup-old'); await ui('keys', { keys: '{ESC}' }); });
   await step('The tray icon', async () => {
-    await shot('tray'); await ui('click', { match: 'Show Hidden Icons|Notification Chevron', role: 'Button', wait: 4 }).catch((e) => log('   ', e.message)); await sleep(1500); await shot('tray-open'); log('   icon:', await ui('has', { match: 'stikfix host|^stikfix.*(running|update)', wait: 3 }));
-    await ui('click', { match: 'stikfix host|^stikfix.*(running|update)', right: true, wait: 3 }); await sleep(1500); await shot('tray-menu'); log('   menu:', (await all('')).split('\n').filter((x) => /^MenuItem/.test(x)).join(' ; ').slice(0, 600));
+    await shot('tray'); await ui('click', { match: 'Show Hidden Icons|Notification Chevron', role: 'Button', wait: 4 }).catch((e) => log('   ', e.message)); await sleep(1500); await shot('tray-open'); log('   names:', (await all('overflow|Overflow|tray|Tray')).replace(/\n/g, ' ; ').slice(0, 500));
+    await ui('xy', { x: 1661, y: 994, right: true }); await sleep(1500); await shot('tray-menu'); log('   menu:', (await all('')).split('\n').filter((x) => /^MenuItem/.test(x)).join(' ; ').slice(0, 600));
     await ui('click', { match: '^Update Stikfix' }); await sleep(12000); await shot('updating');
     for (let i = 0; i < 40; i++) { await sleep(3000); const v = sh('curl -s http://127.0.0.1:39240/status'); if (/"version":"1\.11/.test(v)) { log('   host is new after', i * 3 + 12, 's'); break; } }
     await shot('updated'); log('   windows:', await ui('wins'));
@@ -175,4 +199,4 @@ async function update() {
   await step('After the update', async () => { await sleep(8000); await p.bringToFront(); await shot('page-after-update'); await popupSays('popup-new'); await ui('keys', { keys: '{ESC}' }); log('   toolbar:', await toolbarText(p)); await p.reload(); await sleep(2000); await openPopup(); await review(p, 'new'); await send(p, 'Written with the new version', 'new-note'); log('   files:', notesIn(DESK + '\\myapp').length); });
   await uninstall(DESK + '\\myapp');
 }
-(mode === 'update' ? update() : journey()).catch((e) => log('STOP', e.message)).finally(() => process.exit(0));
+({ update, warning, npx }[mode] ?? journey)().catch((e) => log('STOP', e.message)).finally(() => process.exit(0));
