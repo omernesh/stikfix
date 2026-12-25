@@ -8,6 +8,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { mapSendOutcome } from '../error-toast.js';
+import { HOST_DOWN } from '../relay.js';
 
 // ---------------------------------------------------------------------------
 // channel-dead outcome
@@ -50,9 +51,9 @@ describe('mapSendOutcome — relay-error', () => {
     assert.strictEqual(spec.isError, true);
   });
 
-  test('passes long error string verbatim: "Host unreachable: TypeError: fetch failed"', () => {
-    const spec = mapSendOutcome({ kind: 'relay-error', error: 'Host unreachable: TypeError: fetch failed' });
-    assert.strictEqual(spec.message, 'Host unreachable: TypeError: fetch failed');
+  test('passes the message for a stopped host verbatim', () => {
+    const spec = mapSendOutcome({ kind: 'relay-error', error: HOST_DOWN });
+    assert.strictEqual(spec.message, HOST_DOWN);
     assert.strictEqual(spec.isError, true);
   });
 });
