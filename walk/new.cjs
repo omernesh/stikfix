@@ -192,7 +192,7 @@ async function update() {
   await step('The tray icon', async () => {
     await shot('tray'); await ui('click', { match: 'Show Hidden Icons|Notification Chevron', role: 'Button', wait: 4 }).catch((e) => log('   ', e.message)); await sleep(1500); await shot('tray-open'); log('   names:', (await all('overflow|Overflow|tray|Tray')).replace(/\n/g, ' ; ').slice(0, 500));
     await ui('xy', { x: 1661, y: 994, right: true }); await sleep(1500); await shot('tray-menu'); log('   menu:', (await all('')).split('\n').filter((x) => /^MenuItem/.test(x)).join(' ; ').slice(0, 600));
-    await ui('xy', { x: 1522, y: 902 }); await sleep(12000); await shot('updating');
+    await ui('xy', { x: 1522, y: 902 }); for (let i = 0; i < 8; i++) { await sleep(1500); log('   temp:', sh('dir /-c "%TEMP%\\stikfix-update-setup.exe" 2>&1').split('\n').filter((x) => /stikfix-update|not found/i.test(x)).join(' ').trim()); } await shot('updating');
     for (let i = 0; i < 40; i++) { await sleep(3000); const v = sh('curl -s http://127.0.0.1:39240/status'); if (/"version":"1\.11/.test(v)) { log('   host is new after', i * 3 + 12, 's'); break; } }
     await shot('updated'); log('   windows:', await ui('wins'));
   });
