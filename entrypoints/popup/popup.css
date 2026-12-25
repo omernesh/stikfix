@@ -483,7 +483,8 @@ body {
 }
 
 /* Git-sync checkbox row — same pattern as #sfx-hints-label/#sfx-hints-checkbox */
-#sfx-gitsync-label {
+#sfx-gitsync-label,
+#sfx-fetch-label {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -493,12 +494,14 @@ body {
   user-select: none;
 }
 
-#sfx-gitsync-checkbox {
+#sfx-gitsync-checkbox,
+#sfx-fetch-checkbox {
   margin: 0;
   cursor: pointer;
 }
 
-#sfx-gitsync-checkbox:disabled {
+#sfx-gitsync-checkbox:disabled,
+#sfx-fetch-checkbox:disabled {
   cursor: not-allowed;
 }
 

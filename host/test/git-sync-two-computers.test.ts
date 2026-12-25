@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { gitSyncNote, getLastGitSyncStatus, isGitRepo, NOT_A_GIT_REPO, __resetGitSyncStateForTests } from '../src/git-sync.js';
+import { gitSyncNote, fetchNotes, fetchNotesIfDue, getLastFetchStatus, getLastGitSyncStatus, isGitRepo, NOT_A_GIT_REPO, __resetGitSyncStateForTests } from '../src/git-sync.js';
 
 let base: string;
 const git = (cwd: string, ...args: string[]) =>
@@ -277,6 +277,173 @@ describe('git-sync between two computers', () => {
     await capture(desktop, N1);
     assert.match(getLastGitSyncStatus(desktop)?.error ?? '', /git push -u/);
     assert.equal(git(base, '--git-dir=remote.git', 'branch', '--list', 'secret-feature'), '');
+  });
+
+  describe("fetching the others' notes", () => {
+    const fetchHere = async (root = desktop) => {
+      await fetchNotes({ root, notesDir: join(root, 'notes') });
+      return getLastFetchStatus(root);
+    };
+    const here = (file: string) => existsSync(join(desktop, 'notes', file));
+    const push = (root: string, file: string, text: string) => {
+      writeFileSync(join(root, file), text);
+      git(root, 'add', '.');
+      git(root, 'commit', '-qm', `change ${file}`);
+      git(root, 'push', '-q');
+    };
+
+    test('new, changed and archived notes arrive; my unsaved and staged work stays', async () => {
+      await capture(laptop, N1);
+      await capture(laptop, N2);
+      writeFileSync(join(desktop, 'app.txt'), 'half-finished edit\n');
+      writeFileSync(join(desktop, 'staged.txt'), 'staged\n');
+      git(desktop, 'add', 'staged.txt');
+      assert.equal((await fetchHere())?.ok, true);
+      assert.ok(here(N1) && here(N2));
+
+      writeFileSync(join(laptop, 'notes', N1), 'resolved\n');
+      renameSync(join(laptop, 'notes', N2), join(laptop, 'notes', N2.replace('.md', '.read.md')));
+      await capture(laptop, N3);
+      assert.equal((await fetchHere())?.ok, true);
+      assert.equal(textOf(join(desktop, 'notes', N1)), 'resolved\n');
+      assert.ok(!here(N2) && here(N2.replace('.md', '.read.md')) && here(N3));
+      assert.equal(git(desktop, 'status', '--porcelain'), 'M app.txt\nA  staged.txt');
+      assert.equal(git(desktop, 'rev-parse', 'HEAD'), git(desktop, 'rev-parse', '@{u}'), 'no commit of its own');
+
+      const before = git(desktop, 'rev-parse', 'HEAD');
+      assert.equal((await fetchHere())?.ok, true);
+      assert.equal(git(desktop, 'rev-parse', 'HEAD'), before, 'nothing new, nothing done');
+    });
+
+    for (const pull of ['--no-rebase', '--rebase']) {
+      test(`with unpushed work of my own, then a change by a teammate and pull ${pull}`, async () => {
+        push(desktop, 'mine.txt', 'pushed\n');
+        writeFileSync(join(desktop, 'app.txt'), 'my own commit\n');
+        git(desktop, 'commit', '-qam', 'wip');
+        const wip = git(desktop, 'rev-parse', 'HEAD');
+        git(laptop, 'pull', '-q');
+        await capture(laptop, N1);
+        assert.equal((await fetchHere())?.error, undefined);
+        assert.ok(here(N1));
+        git(desktop, 'merge-base', '--is-ancestor', wip, 'HEAD');
+        assert.doesNotMatch(log(), /wip/, 'fetching sends nothing');
+
+        await capture(desktop, N2);
+        ok(desktop);
+        assert.doesNotMatch(log(), /wip/);
+        git(laptop, 'pull', '-q');
+        writeFileSync(join(laptop, 'notes', N1), 'resolved\n');
+        push(laptop, 'other.txt', 'theirs\n');
+        git(desktop, 'pull', '-q', '--no-edit', pull);
+        assert.equal(textOf(join(desktop, 'notes', N1)), 'resolved\n');
+        assert.equal(git(desktop, 'status', '--porcelain'), '');
+        git(desktop, 'push', '-q');
+        assert.equal(onRemote('app.txt'), 'my own commit');
+      });
+    }
+
+    test("a teammate's code never comes along, and later notes wait for my pull", async () => {
+      await capture(laptop, N1);
+      push(laptop, 'app.txt', 'v2\n');
+      assert.equal((await fetchHere())?.ok, true, 'code alone is no reason to say something');
+      assert.ok(here(N1));
+      await capture(laptop, N2);
+      const status = await fetchHere();
+      assert.match(status?.error ?? '', /newer notes.*git pull/);
+      assert.ok(!here(N2));
+      assert.equal(textOf(join(desktop, 'app.txt')), 'v1\n');
+
+      git(desktop, 'pull', '-q');
+      assert.ok(here(N2));
+      assert.equal((await fetchHere())?.ok, true);
+    });
+
+    test('code in a merged side branch does not come along either', async () => {
+      git(laptop, 'checkout', '-q', '-b', 'side');
+      writeFileSync(join(laptop, 'app.txt'), 'side\n');
+      git(laptop, 'commit', '-qam', 'side');
+      git(laptop, 'checkout', '-q', 'main');
+      await capture(laptop, N1);
+      git(laptop, 'merge', '-q', '--no-edit', 'side');
+      git(laptop, 'push', '-q');
+      await fetchHere();
+      assert.ok(here(N1));
+      assert.equal(textOf(join(desktop, 'app.txt')), 'v1\n');
+    });
+
+    test('my own notes on the remote are not reported as missing', async () => {
+      push(laptop, 'app.txt', 'v2\n');
+      await capture(desktop, N1);
+      ok(desktop);
+      assert.equal((await fetchHere())?.error, undefined);
+      assert.equal(textOf(join(desktop, 'app.txt')), 'v1\n');
+    });
+
+    test('a note I changed too is not overwritten', async () => {
+      await capture(laptop, N1);
+      await fetchHere();
+      writeFileSync(join(desktop, 'notes', N1), 'my text\n');
+      writeFileSync(join(laptop, 'notes', N1), 'their text\n');
+      await capture(laptop, N2);
+      const before = git(desktop, 'rev-parse', 'HEAD');
+      assert.match((await fetchHere())?.error ?? '', /changed the same note.*git pull/);
+      assert.equal(readFileSync(join(desktop, 'notes', N1), 'utf8'), 'my text\n');
+      assert.equal(git(desktop, 'rev-parse', 'HEAD'), before);
+
+      git(desktop, 'commit', '-qam', 'mine');
+      assert.match((await fetchHere())?.error ?? '', /same note was changed/);
+      assert.equal(readFileSync(join(desktop, 'notes', N1), 'utf8'), 'my text\n');
+      assert.equal(git(desktop, 'status', '--porcelain'), '');
+    });
+
+    test('hooks do not run, FETCH_HEAD stays, and nothing happens during a merge or rebase', async () => {
+      hook(desktop, 'post-merge', 'touch hook-ran');
+      git(desktop, 'fetch', '-q');
+      const fetchHead = readFileSync(join(desktop, '.git', 'FETCH_HEAD'), 'utf8');
+      await capture(laptop, N1);
+      await fetchHere();
+      assert.ok(here(N1));
+      assert.ok(!existsSync(join(desktop, 'hook-ran')));
+      assert.equal(readFileSync(join(desktop, '.git', 'FETCH_HEAD'), 'utf8'), fetchHead);
+
+      await capture(laptop, N2);
+      git(desktop, 'checkout', '-q', '--detach');
+      assert.match((await fetchHere())?.error ?? '', /no branch/);
+      git(desktop, 'checkout', '-q', 'main');
+      git(desktop, 'checkout', '-q', '-b', 'side', 'HEAD~1');
+      writeFileSync(join(desktop, 'side.txt'), 'x\n');
+      git(desktop, 'add', 'side.txt');
+      git(desktop, 'commit', '-qm', 'side');
+      git(desktop, 'checkout', '-q', 'main');
+      git(desktop, 'merge', '-q', '--no-commit', '--no-ff', 'side');
+      const head = git(desktop, 'rev-parse', 'HEAD');
+      assert.equal((await fetchHere())?.ok, false);
+      assert.equal(git(desktop, 'rev-parse', 'HEAD'), head);
+      assert.ok(existsSync(join(desktop, '.git', 'MERGE_HEAD')), 'my merge is still open');
+      git(desktop, 'commit', '-qm', 'merged');
+      assert.equal((await fetchHere())?.ok, true);
+      assert.ok(here(N2));
+    });
+
+    test('asked again and again, it fetches once a minute, and less often after a failure', async () => {
+      const args = { root: desktop, notesDir: join(desktop, 'notes') };
+      const now = Date.now();
+      const first = fetchNotesIfDue(args);
+      assert.ok(first);
+      assert.equal(fetchNotesIfDue(args), null, 'one is running');
+      await first;
+      assert.equal(fetchNotesIfDue(args, now + 50_000), null);
+      renameSync(join(base, 'remote.git'), join(base, 'gone.git'));
+      const second = fetchNotesIfDue(args, now + 70_000);
+      assert.ok(second);
+      await second;
+      assert.equal(getLastFetchStatus(desktop)?.ok, false);
+      assert.equal(getLastGitSyncStatus(desktop), null, 'not reported as a failed sync');
+      assert.equal(fetchNotesIfDue(args, now + 5 * 60_000), null);
+      const third = fetchNotesIfDue(args, now + 11 * 60_000);
+      assert.ok(third);
+      await third;
+    });
   });
 
   test('a folder that becomes a git repo later is picked up without a restart', async () => {

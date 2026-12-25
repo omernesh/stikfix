@@ -19,7 +19,7 @@ import { withSerialLock, getNextSerial } from './serial.js';
 import { writeNote } from './write-note.js';
 import { listAnnotations, editNote, deleteNote } from './read-note.js';
 import { validateChosenFolder } from './validate-folder.js';
-import { isGitRepo, getLastGitSyncStatus, gitSyncNote, recordSkippedSync, NOT_A_GIT_REPO } from './git-sync.js';
+import { isGitRepo, fetchNotesIfDue, getLastFetchStatus, getLastGitSyncStatus, gitSyncNote, recordSkippedSync, NOT_A_GIT_REPO } from './git-sync.js';
 import { getUpdateState } from './update-check.js';
 import type { Config, AnnotationPayload } from './types.js';
 
@@ -258,9 +258,11 @@ async function handleAnnotation(
 }
 
 /**
- * GET /annotations?url=<page-url>[&scope=all][&done=1][&targetDir=]
+ * GET /annotations?url=<page-url>[&scope=all][&done=1][&targetDir=][&fetchFolder=]
  * Notes whose URL path matches the page (D-02); scope=all lists every page's
- * notes, done=1 includes archived ones.
+ * notes, done=1 includes archived ones. fetchFolder is the project folder for which
+ * "Fetch teammates' notes" is on: like gitSyncFolder, it must be the notes' own folder.
+ * What the fetch brings is in one of the next answers.
  */
 async function handleListAnnotations(
   req: http.IncomingMessage,
@@ -275,6 +277,8 @@ async function handleListAnnotations(
     includeDone: params.get('done') === '1',
     onUnreadable: () => unreadable++,
   });
+  const root = projectOf(cfg, notesDir);
+  if (isSameFolder(params.get('fetchFolder') ?? '', root)) void fetchNotesIfDue({ root, notesDir });
   sendJson(res, 200, { ok: true, version: VERSION, pins, ...(unreadable > 0 ? { unreadable } : {}) });
 }
 
@@ -288,6 +292,7 @@ async function handleGitStatus(req: http.IncomingMessage, res: http.ServerRespon
     ok: true,
     gitRepo: await isGitRepo(root),
     gitSyncStatus: getLastGitSyncStatus(root),
+    fetchStatus: getLastFetchStatus(root),
     // The token and port files are this host's, in its own project.
     privateFilesWarning: await privateFilesWarning(cfg.root),
   });

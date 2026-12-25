@@ -1,7 +1,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { explainSyncError } from '../git-error.js';
+import { explainFetchError, explainSyncError } from '../git-error.js';
 
 describe('explainSyncError', () => {
   // Real messages of git, shortened where they repeat.
@@ -140,5 +140,16 @@ describe('explainSyncError', () => {
   test('of a very long text the end is kept', () => {
     const { details } = explainSyncError('x'.repeat(9000) + ' the reason');
     assert.ok(details!.length < 2100 && details!.endsWith('the reason'));
+  });
+});
+
+describe('explainFetchError', () => {
+  test('does not speak of the next note', () => {
+    for (const raw of ['fatal: could not resolve host', "Unable to create '/x/index.lock': File exists", 'no branch is checked out', 'You have unmerged files']) {
+      assert.match(explainSyncError(raw).text, /next note/);
+      assert.doesNotMatch(explainFetchError(raw).text, /next note/);
+    }
+    assert.equal(explainFetchError('no branch is checked out').text, 'No branch is checked out. Check one out.');
+    assert.match(explainFetchError('newer notes came after changes to the code. Run "git pull" to get both').text, /^Newer notes .* both\.$/);
   });
 });

@@ -19,7 +19,7 @@
 import { SFX_MSG, SFX_LIST_RECENT, SFX_START_HOST, isLaunchable } from '../../lib/types.js';
 import type { HostEntry, MsgPairNative, MsgListRecent, MsgStartHost, RecentProject, MsgListRecentResponse } from '../../lib/types.js';
 import { sfxPrefs, loadGitSync } from '../../lib/storage.js';
-import { explainSyncError } from '../../lib/git-error.js';
+import { explainFetchError, explainSyncError } from '../../lib/git-error.js';
 import { gitSyncEnabled, withGitSync } from '../../lib/git-sync-prefs.js';
 import { hostRoot } from '../../lib/host-match.js';
 import { connectHelp, startFailedHelp, type ConnectHelp, type ConnectState } from '../../lib/connect-help.js';
@@ -35,6 +35,7 @@ const reviewBtn = document.getElementById('sfx-review-btn') as HTMLButtonElement
 const toggleErrorEl = document.getElementById('sfx-toggle-error') as HTMLElement;
 const hintsCheckbox = document.getElementById('sfx-hints-checkbox') as HTMLInputElement;
 const gitsyncCheckbox = document.getElementById('sfx-gitsync-checkbox') as HTMLInputElement;
+const fetchCheckbox = document.getElementById('sfx-fetch-checkbox') as HTMLInputElement;
 const gitsyncHintEl = document.getElementById('sfx-gitsync-hint') as HTMLElement;
 const gitsyncDetailsEl = document.getElementById('sfx-gitsync-details') as HTMLDetailsElement;
 const routingLineEl = document.getElementById('sfx-routing-line')!;
@@ -499,6 +500,8 @@ type GitStatusProbeResponse =
       ok: true;
       gitRepo?: boolean;
       gitSyncStatus?: { ok: boolean; error?: string; at: number } | null;
+      /** Missing: the host is too old to fetch. */
+      fetchStatus?: { ok: boolean; error?: string; at: number } | null;
       privateFilesWarning?: string;
     }
   | { ok: false; error: string }
@@ -519,7 +522,7 @@ async function probeGitStatus(project: ActiveProject): Promise<void> {
   if (!resp || !resp.ok) return; // silent — checkbox stays enabled, no hint
 
   if (resp.gitRepo === false) {
-    gitsyncCheckbox.disabled = true;
+    gitsyncCheckbox.disabled = fetchCheckbox.disabled = true;
     showGitSyncHint("This project isn't a git repo", false);
     return;
   }
@@ -530,6 +533,11 @@ async function probeGitStatus(project: ActiveProject): Promise<void> {
   } else if (resp.gitSyncStatus && resp.gitSyncStatus.ok === false) {
     const { text, details } = explainSyncError(resp.gitSyncStatus.error ?? '');
     showGitSyncHint(`The last sync failed. ${text}`, true, details);
+  } else if (fetchCheckbox.checked && resp.fetchStatus === undefined) {
+    showGitSyncHint('This stikfix host is too old to fetch notes. Update it.', true);
+  } else if (fetchCheckbox.checked && resp.fetchStatus?.ok === false) {
+    const { text, details } = explainFetchError(resp.fetchStatus.error ?? '');
+    showGitSyncHint(`Some notes of others may be missing here. ${text}`, true, details);
   } else {
     hideGitSyncHint();
   }
@@ -545,19 +553,20 @@ async function setActiveProject(project: ActiveProject | null): Promise<void> {
 
   try {
     gitsyncCheckbox.checked = gitSyncEnabled(await loadGitSync(), project?.folder);
+    fetchCheckbox.checked = gitSyncEnabled((await sfxPrefs.getValue()).fetchNotes, project?.folder);
   } catch {
-    gitsyncCheckbox.checked = false;
+    gitsyncCheckbox.checked = fetchCheckbox.checked = false;
   }
 
   if (!project?.folder) {
-    gitsyncCheckbox.disabled = true;
+    gitsyncCheckbox.disabled = fetchCheckbox.disabled = true;
     hideGitSyncHint();
     return;
   }
 
   // Enabled by default while the best-effort probe is in flight (or if it
   // never resolves) — the host no-ops when the project isn't a git repo.
-  gitsyncCheckbox.disabled = false;
+  gitsyncCheckbox.disabled = fetchCheckbox.disabled = false;
   hideGitSyncHint();
 
   void probeGitStatus(project);
@@ -572,6 +581,21 @@ gitsyncCheckbox.addEventListener('change', () => {
       const gitSync = withGitSync(await loadGitSync(), folder, gitsyncCheckbox.checked);
       const prefs = { ...(await sfxPrefs.getValue()), gitSync };
       await sfxPrefs.setValue(prefs);
+    } catch {
+      // Non-fatal — the next open re-reads current state
+    }
+  })();
+});
+
+fetchCheckbox.addEventListener('change', () => {
+  const project = activeProject;
+  const folder = project?.folder;
+  if (!folder) return;
+  void (async () => {
+    try {
+      const prefs = await sfxPrefs.getValue();
+      await sfxPrefs.setValue({ ...prefs, fetchNotes: withGitSync(prefs.fetchNotes, folder, fetchCheckbox.checked) });
+      await probeGitStatus(project); // says so if the host is too old
     } catch {
       // Non-fatal — the next open re-reads current state
     }

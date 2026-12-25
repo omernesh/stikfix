@@ -15,12 +15,14 @@
  * message is a fixed `stikfix: note NNNN` (NNNN = digits) passed as a single arg
  * element, so command injection is impossible.
  *
+ * Bringing in teammates' notes (fetchNotes, also opt-in) is at the end of this file.
+ *
  * Node builtins only — no WXT, no Chrome imports.
  */
 
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -173,12 +175,12 @@ class Repo {
     return new Repo(run, await ask('--show-toplevel'), (await ask('--show-prefix')).replace(/\/$/, ''));
   }
 
-  async git(args: string[], env?: Record<string, string>): Promise<string> {
+  async git(args: string[], env?: Record<string, string>, timeout?: number): Promise<string> {
     const network = args[0] === 'push' || args[0] === 'fetch';
     const { stdout } = await this.run('git', args, {
       cwd: this.top,
       ...(env ? { env } : {}),
-      ...(network ? { timeout: NETWORK_TIMEOUT_MS } : {}),
+      ...(network ? { timeout: timeout ?? NETWORK_TIMEOUT_MS } : {}),
     });
     return stdout.trim();
   }
@@ -211,6 +213,11 @@ class Repo {
       if (existsSync(resolve(this.top, path))) return true;
     }
     return false;
+  }
+
+  /** Everything but the notes folder, as arguments for git. */
+  get outsideNotes(): string[] {
+    return ['--', ':/', `:(top,exclude,literal)${this.notes}`];
   }
 
   async pushTarget(branch: string): Promise<PushTarget> {
@@ -246,11 +253,10 @@ async function publishNotes(repo: Repo, branch: string, message: string): Promis
     const base = (await repo.ask(['merge-base', remoteHead, head]))?.split('\n')[0];
     if (!base) throw new Error('this branch and the remote share no history');
 
-    const outsideNotes = ['--', ':/', `:(top,exclude,literal)${repo.notes}`];
     // The second question catches edits made inside a merge commit.
     const ownWork =
-      (await repo.git(['rev-list', '-n', '1', '--no-merges', '--full-history', `${remoteHead}..${head}`, ...outsideNotes])) ||
-      (await repo.git(['diff-tree', '-r', '--name-only', base, head, ...outsideNotes]));
+      (await repo.git(['rev-list', '-n', '1', '--no-merges', '--full-history', `${remoteHead}..${head}`, ...repo.outsideNotes])) ||
+      (await repo.git(['diff-tree', '-r', '--name-only', base, head, ...repo.outsideNotes]));
     const notesTip = ownWork ? await commitNotesOnly(repo, base, head, message) : head;
     const publish = base === remoteHead ? notesTip : await mergeNotes(repo, base, remoteHead, notesTip);
     try {
@@ -416,6 +422,108 @@ export function gitSyncNote(args: {
 }
 
 // ---------------------------------------------------------------------------
+// fetchNotes — bring in notes that others pushed (opt-in)
+// ---------------------------------------------------------------------------
+
+/** The browser asks every few seconds while Review Mode is on; the remote is asked this often. */
+const FETCH_EVERY_MS = 60_000;
+/** After a failure wait longer: some servers lock an account that keeps failing to sign in. */
+const FETCH_AGAIN_MS = 10 * 60_000;
+/** Notes that are being sent wait for a fetch, so a dead connection must not hold them long. */
+const FETCH_TIMEOUT_MS = 2 * 60_000;
+
+/** Nobody asked for this at this moment, so no window may pop up and ask for a password. */
+const NO_QUESTIONS = { GCM_INTERACTIVE: 'never', SSH_ASKPASS_REQUIRE: 'never' };
+
+const fetchByRoot = new Map<string, { status: GitSyncStatus | null; notBefore: number }>();
+
+export function getLastFetchStatus(root: string): GitSyncStatus | null {
+  return fetchByRoot.get(root)?.status ?? null;
+}
+
+/** fetchNotes, unless this folder's turn has not come yet. Returns at once, never throws. */
+export function fetchNotesIfDue(args: { root: string; notesDir: string }, now = Date.now()): Promise<void> | null {
+  const last = fetchByRoot.get(args.root);
+  if (last && now < last.notBefore) return null;
+  fetchByRoot.set(args.root, { status: last?.status ?? null, notBefore: Infinity });
+  return fetchNotes(args);
+}
+
+/**
+ * Fetch, then take over notes that others pushed, and nothing else: up to the first
+ * commit that changes anything outside notes/. Their code comes only with the owner's own
+ * `git pull`. The commits are taken as they are, not copied, so that pull has nothing to
+ * combine twice.
+ *
+ * The files change with `git merge --ff-only`: git itself refuses, before it touches
+ * anything, if a file the owner has changed would be overwritten.
+ */
+export function fetchNotes(args: { root: string; notesDir: string }): Promise<void> {
+  const { root, notesDir } = args;
+  const next = gitQueue.then(async () => {
+    let error: string | undefined;
+    try {
+      if (await isGitRepo(root)) {
+        await mkdir(notesDir, { recursive: true }); // git doesn't keep an empty folder
+        error = await takeOverNotes(await Repo.open(runGit, notesDir));
+      } else {
+        error = NOT_A_GIT_REPO;
+      }
+    } catch (err) {
+      const e = err as { message?: string; stderr?: string };
+      error = e.stderr?.trim() || e.message || String(err);
+    }
+    const at = Date.now();
+    const wait = error === undefined || error === CODE_FIRST ? FETCH_EVERY_MS : FETCH_AGAIN_MS;
+    fetchByRoot.set(root, { status: { ok: error === undefined, ...(error ? { error } : {}), at }, notBefore: at + wait });
+  });
+  gitQueue = next.catch(() => {});
+  return next;
+}
+
+const CODE_FIRST = 'newer notes came after changes to the code. Run "git pull" to get both';
+
+/** Returns what is still missing, if anything. */
+async function takeOverNotes(repo: Repo): Promise<string | undefined> {
+  const branch = await repo.ask(['symbolic-ref', '-q', 'HEAD']);
+  if (!branch) return 'no branch is checked out';
+  const target = await repo.pushTarget(branch);
+  // Not into FETCH_HEAD: the owner may be between "git fetch" and "git merge FETCH_HEAD".
+  await repo.git(['fetch', '-q', '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head', target.remote, target.ref], NO_QUESTIONS, FETCH_TIMEOUT_MS);
+
+  const head = await repo.git(['rev-parse', branch]);
+  const remoteHead = await repo.git(['rev-parse', '--verify', '-q', `${target.tracking}^{commit}`]);
+  const base = (await repo.ask(['merge-base', remoteHead, head]))?.split('\n')[0];
+  if (!base) return 'this branch and the remote share no history';
+  if (base === remoteHead) return undefined;
+
+  const code = await repo.git(['rev-list', '--first-parent', '--reverse', `${head}..${remoteHead}`, ...repo.outsideNotes]);
+  const tip = code ? await repo.ask(['rev-parse', '--verify', '-q', `${code.split('\n')[0]}^1`]) : remoteHead;
+  if (tip) await takeOver(repo, branch, head, tip);
+
+  const missing = code && (await repo.git(['rev-list', '-n', '1', '--no-merges', `${branch}..${remoteHead}`, '--', `:(top,literal)${repo.notes}`]));
+  return missing ? CODE_FIRST : undefined;
+}
+
+async function takeOver(repo: Repo, branch: string, head: string, tip: string): Promise<void> {
+  const base = (await repo.ask(['merge-base', tip, head]))?.split('\n')[0];
+  if (!base || base === tip) return;
+  // A merged side branch may still bring code along.
+  if (await repo.git(['diff-tree', '-r', '--name-only', base, tip, ...repo.outsideNotes])) return;
+
+  const next = base === head ? tip : await mergeNotes(repo, base, head, tip);
+  if ((await repo.ask(['symbolic-ref', '-q', 'HEAD'])) !== branch) return; // switched meanwhile: next time
+  try {
+    // The owner's hooks are for their own pulls. No autostash: their changes stay where they are.
+    await repo.git(['-c', 'core.hooksPath=/dev/null', '-c', 'gc.auto=0', 'merge', '-q', '--ff-only', '--no-autostash', next]);
+  } catch (err) {
+    const said = String((err as { stderr?: string }).stderr ?? '');
+    if (!/would be overwritten/i.test(said)) throw err;
+    throw new Error('you and someone else changed the same note. Commit your change, then run "git pull"');
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Test-only reset — clear module state between unit tests
 // ---------------------------------------------------------------------------
 
@@ -423,6 +531,7 @@ export function gitSyncNote(args: {
 export function __resetGitSyncStateForTests(): void {
   knownRepos.clear();
   statusByRoot.clear();
+  fetchByRoot.clear();
   lastRoot = null;
   gitQueue = Promise.resolve();
 }

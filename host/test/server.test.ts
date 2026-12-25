@@ -1015,7 +1015,7 @@ describe('D-04: optional targetDir on annotation endpoints (09-05)', () => {
       // --git-sync on the host covers the host's own project, not a chosen folder.
       fixture.cfg.gitSync = true;
       await send({});
-      assert.deepEqual(await status(repoB), { ok: true, gitRepo: true, gitSyncStatus: null, privateFilesWarning: null });
+      assert.deepEqual(await status(repoB), { ok: true, gitRepo: true, gitSyncStatus: null, fetchStatus: null, privateFilesWarning: null });
       assert.equal(git(repoB, 'log', '--format=%s'), 'wip');
       fixture.cfg.gitSync = false;
 
@@ -1036,6 +1036,17 @@ describe('D-04: optional targetDir on annotation endpoints (09-05)', () => {
 
       const noToken = await fetch(`${fixture.baseUrl}/git-status`);
       assert.equal(noToken.status, 401);
+      // Fetching starts only when asked for, and only for the notes' own folder.
+      const list = (query: string) =>
+        fetch(`${fixture.baseUrl}/annotations?targetDir=${encodeURIComponent(repoB)}${query}`, { headers: { 'X-Stikfix-Token': TEST_TOKEN } });
+      const fetched = async () => (await status(repoB) as unknown as { fetchStatus: { error?: string } | null }).fetchStatus;
+      await list('');
+      await list(`&fetchFolder=${encodeURIComponent(targetRoot)}`);
+      await gitSyncNote({ root: repoB, notesDir: join(repoB, 'notes'), serial: 9 });
+      assert.equal(await fetched(), null);
+      assert.equal((await list(`&fetchFolder=${encodeURIComponent(repoB)}`)).status, 200);
+      await gitSyncNote({ root: repoB, notesDir: join(repoB, 'notes'), serial: 9 });
+      assert.match((await fetched())?.error ?? '', /git push -u/);
       // Let the last background sync finish before the folder goes away.
       await gitSyncNote({ root: repoB, notesDir: join(repoB, 'notes'), serial: 9 });
     } finally {

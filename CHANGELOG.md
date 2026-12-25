@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Working together
+
+- New option "Fetch teammates' notes from git" in the popup, off by default and separate for each project folder. While Review Mode is on, notes that others pushed appear by themselves. It never brings in their code or overwrites your changes.
+
 ### Fixed
 
 - Uninstalling on Windows left the script of the tray icon behind, and everywhere a few empty folders. They are removed now.

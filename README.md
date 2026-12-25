@@ -205,6 +205,15 @@ desktop, and your agent sees it there.
   note you send. If the same note was changed on both computers, stikfix
   overwrites neither and asks you to run `git pull`. Two notes may end up with
   the same number; each keeps its own file and pin.
+- **Get your teammates' notes by themselves (optional, off by default):** turn on
+  **"Fetch teammates' notes from git"** in the popup. While Review Mode is on in
+  a visible tab, stikfix then asks the remote about once a minute, and new notes,
+  answers and archived notes appear on the page and in `notes/`. It works with or
+  without "Sync notes to git", needs git 2.29 or newer, and sends nothing.
+  It takes only commits that change nothing but notes. If a teammate pushed code
+  first, later notes wait until you run `git pull`; the popup tells you. Your own
+  changes are never overwritten. If you have unpushed commits, the notes come in
+  as a small merge commit on your branch.
 - **Update both parts:** after updating the host, update the extension too.
   The new host does not sync notes from extension 1.7.1 or older.
 - **When a sync fails,** the note is still saved on your computer, and stikfix
