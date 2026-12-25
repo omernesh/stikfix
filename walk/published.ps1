@@ -1,4 +1,4 @@
-param([string] $Mode)
+param([string] $Mode, [string] $Package = 'stikfix@latest')
 $ErrorActionPreference = 'Stop'
 $V = '1.10.1'; $script:failed = 0
 $up = $env:USERPROFILE; $data = "$up\.local\share\stikfix"; $vbs = "$data\stikfix-host.vbs"
@@ -67,7 +67,7 @@ if ($Mode -like 'setup*') {
     Start-Process wscript.exe "//Nologo `"$vbs`""; $s = Status; Check "1.7.1 runs ($($s.version))" ($s.version -eq '1.7.1'); Note $s 'written with 1.7.1'
     Get-Process wscript -ErrorAction SilentlyContinue | Stop-Process -Force
   }
-  Step 'The one command from the README'; Npx --yes stikfix@latest init
+  Step 'The one command from the README'; Npx --yes $Package init
   Check 'extension folder' ((Get-Content "$up\stikfix-extension\manifest.json" -Raw | ConvertFrom-Json).version -eq $V)
   if ($Mode -eq 'npx') { Step 'First start with the desktop icon'; Start-Process (@(Icon)[0]) }
 }
@@ -75,14 +75,14 @@ $s = Status; Check "$V runs ($($s.version)), folder $($s.root)" ($s.version -eq 
 Note $s 'my first note'; if ($Mode -like '*1.7.1') { Check 'the old note is still there' ([bool] (Select-String -SimpleMatch 'written with 1.7.1' -Path "$($s.root)\notes\*.md" -Quiet)) }
 Pairing; Check 'the skill for Claude Code is there' (Test-Path "$up\.claude\skills\review-notes\SKILL.md")
 Restart-ByIcon
-if ($Mode -like 'npx*') { Step 'The command again'; Npx --yes stikfix@latest init; Check 'says that it already runs' ([bool] ($text -match 'already running')) }
+if ($Mode -like 'npx*') { Step 'The command again'; Npx --yes $Package init; Check 'says that it already runs' ([bool] ($text -match 'already running')) }
 $root = $s.root
 
 Step 'Uninstall while the host runs'
 if ($Mode -like 'setup*') {
   Setup "$app\unins000.exe"; foreach ($t in 1..30) { if (Test-Path "$app\unins000.exe") { Start-Sleep 1 } }
 } else {
-  Npx --yes stikfix@latest uninstall
+  Npx --yes $Package uninstall
   $c = @($text | Where-Object { $_ -match '^\s+(taskkill|powershell)' }); Check "it names the command to stop the host: $c" ($c.Count -eq 1)
   if ($c) { cmd /d /c $c[0].Trim() }
 }
@@ -94,3 +94,4 @@ Step 'What is new on the computer, compared with before'
 Files | Where-Object { $f0 -notcontains $_ } | ForEach-Object { Write-Host "  file  $_" }
 Compare-Object @($r0) @(RegLines) | Where-Object SideIndicator -eq '=>' | ForEach-Object { Write-Host "  reg   $($_.InputObject)" }
 if ($failed) { throw "$failed checks failed" }; Write-Host "`nAll checks passed."
+exit 0
