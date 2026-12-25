@@ -725,7 +725,7 @@ type GitStatusResponse =
   | {
       ok: true;
       gitRepo?: boolean;
-      gitSyncStatus?: { ok: boolean; error?: string; at: number } | null;
+      gitSyncStatus?: { ok: boolean; error?: string; waiting?: boolean; at: number } | null;
       privateFilesWarning?: string;
     }
   | { ok: false; error: string };
@@ -740,7 +740,7 @@ async function handleGetGitStatus(tabId: number): Promise<GitStatusResponse> {
   if (!relayed.ok) return relayed;
   const { gitRepo, gitSyncStatus, privateFilesWarning } = (await relayed.resp.json()) as {
     gitRepo?: boolean;
-    gitSyncStatus?: { ok: boolean; error?: string; at: number } | null;
+    gitSyncStatus?: { ok: boolean; error?: string; waiting?: boolean; at: number } | null;
     privateFilesWarning?: string | null;
   };
   return { ok: true, gitRepo, gitSyncStatus, privateFilesWarning: privateFilesWarning ?? undefined };

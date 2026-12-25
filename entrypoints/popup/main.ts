@@ -498,7 +498,7 @@ type GitStatusProbeResponse =
   | {
       ok: true;
       gitRepo?: boolean;
-      gitSyncStatus?: { ok: boolean; error?: string; at: number } | null;
+      gitSyncStatus?: { ok: boolean; error?: string; waiting?: boolean; at: number } | null;
       privateFilesWarning?: string;
     }
   | { ok: false; error: string }
@@ -530,6 +530,8 @@ async function probeGitStatus(project: ActiveProject): Promise<void> {
   } else if (resp.gitSyncStatus && resp.gitSyncStatus.ok === false) {
     const { text, details } = explainSyncError(resp.gitSyncStatus.error ?? '');
     showGitSyncHint(`The last sync failed. ${text}`, true, details);
+  } else if (resp.gitSyncStatus?.waiting) {
+    showGitSyncHint('You have commits that are not pushed. Your notes are saved and go out with your next "git push".', false);
   } else {
     hideGitSyncHint();
   }

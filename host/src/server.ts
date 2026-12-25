@@ -19,7 +19,7 @@ import { withSerialLock, getNextSerial } from './serial.js';
 import { writeNote } from './write-note.js';
 import { listAnnotations, editNote, deleteNote } from './read-note.js';
 import { validateChosenFolder } from './validate-folder.js';
-import { isGitRepo, getLastGitSyncStatus, gitSyncNote, recordSkippedSync, NOT_A_GIT_REPO } from './git-sync.js';
+import { isGitRepo, checkGitSyncStatus, getLastGitSyncStatus, gitSyncNote, recordSkippedSync, NOT_A_GIT_REPO } from './git-sync.js';
 import { getUpdateState } from './update-check.js';
 import type { Config, AnnotationPayload } from './types.js';
 
@@ -175,7 +175,7 @@ async function handleStatus(res: http.ServerResponse, cfg: Config): Promise<void
     // git-sync surface (shared contract): is cfg.root a git work tree, and the
     // result of the most recent git-sync attempt (null if none yet).
     gitRepo: await isGitRepo(cfg.root),
-    gitSyncStatus: getLastGitSyncStatus(cfg.root),
+    gitSyncStatus: await checkGitSyncStatus(cfg.root),
     // Set while the token/port files are committed to the project's repo.
     privateFilesWarning: await privateFilesWarning(cfg.root),
     // Host auto-update surface (public, non-secret): whether a newer release is
@@ -287,7 +287,7 @@ async function handleGitStatus(req: http.IncomingMessage, res: http.ServerRespon
   sendJson(res, 200, {
     ok: true,
     gitRepo: await isGitRepo(root),
-    gitSyncStatus: getLastGitSyncStatus(root),
+    gitSyncStatus: await checkGitSyncStatus(root),
     // The token and port files are this host's, in its own project.
     privateFilesWarning: await privateFilesWarning(cfg.root),
   });
