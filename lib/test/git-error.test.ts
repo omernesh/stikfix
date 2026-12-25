@@ -1,7 +1,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { explainSyncError } from '../git-error.js';
+import { explainFetchError, explainSyncError } from '../git-error.js';
 
 describe('explainSyncError', () => {
   // Real messages of git, shortened where they repeat.
@@ -14,6 +14,7 @@ describe('explainSyncError', () => {
     ["remote: Repository not found.\nfatal: repository 'https://example.com/a.git/' not found", /did not find/],
     ["remote: Permission to a/b.git denied to c.\nfatal: unable to access 'https://example.com/a/b.git/': The requested URL returned error: 403", /write access/],
     ["fatal: unable to access 'https://example.com/a.git/': Could not resolve host: example.com", /internet connection/],
+    ["fatal: unable to access 'https://example.com/a.git/': Operation too slow. Less than 1 bytes/sec transferred the last 90 seconds", /internet connection/],
     ['ssh: connect to host example.com port 22: Connection timed out\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights', /internet connection/],
     ["fatal: Unable to create '/a/.git/index.lock': File exists.\n\nAnother git process seems to be running in this repository", /Another git program/],
     ['error: gpg failed to sign the data\nfatal: failed to write commit object', /sign the commit/],
@@ -140,5 +141,18 @@ describe('explainSyncError', () => {
   test('of a very long text the end is kept', () => {
     const { details } = explainSyncError('x'.repeat(9000) + ' the reason');
     assert.ok(details!.length < 2100 && details!.endsWith('the reason'));
+  });
+});
+
+describe('explainFetchError', () => {
+  test('does not speak of the next note', () => {
+    for (const raw of ['fatal: could not resolve host', "Unable to create '/x/index.lock': File exists", 'no branch is checked out', 'You have unmerged files']) {
+      assert.match(explainSyncError(raw).text, /next note/);
+      assert.doesNotMatch(explainFetchError(raw).text, /next note/);
+    }
+    assert.equal(explainFetchError('no branch is checked out').text, 'No branch is checked out. Check one out.');
+    assert.match(explainFetchError('newer notes came after changes to the code. Run "git pull" to get both').text, /^Newer notes .* both\.$/);
+    assert.equal(explainFetchError('newer notes wait, because x. Run "git pull" to get the notes').details, undefined);
+    assert.equal(explainFetchError('the remote did not answer in time. stikfix tries again by itself').text, 'The remote did not answer in time. stikfix tries again by itself.');
   });
 });

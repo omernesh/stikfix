@@ -601,7 +601,7 @@ function errorMessage(e: unknown): string {
  */
 async function relayForTab(
   tabId: number,
-  path: string | ((tabUrl: string) => string),
+  path: string | ((tabUrl: string, folder: string | undefined) => string),
   init: RequestInit,
 ): Promise<{ ok: true; resp: Response } | RelayFailure> {
   const state = await loadStorageState();
@@ -618,7 +618,7 @@ async function relayForTab(
     return { ok: false, error: `No token set for host "${host.name}" — enter it in the popup` };
   }
 
-  const relPath = typeof path === 'string' ? path : path(tab.url);
+  const relPath = typeof path === 'string' ? path : path(tab.url, targetDir ?? hostRoot(host));
   try {
     const resp = await relayFetchWithRepair(
       host,
@@ -637,10 +637,12 @@ async function handleListAnnotations(
   scope?: 'all',
   includeDone?: boolean
 ): Promise<{ ok: true; pins: PinDescriptor[]; unreadable?: number } | { ok: false; error: string }> {
+  const { fetchNotes } = await sfxPrefs.getValue();
   const relayed = await relayForTab(
     tabId,
-    (tabUrl) =>
-      `/annotations?url=${encodeURIComponent(tabUrl)}${scope === 'all' ? '&scope=all' : ''}${includeDone ? '&done=1' : ''}`,
+    (tabUrl, folder) =>
+      `/annotations?url=${encodeURIComponent(tabUrl)}${scope === 'all' ? '&scope=all' : ''}${includeDone ? '&done=1' : ''}` +
+      (folder && gitSyncEnabled(fetchNotes, folder) ? `&fetchFolder=${encodeURIComponent(folder)}` : ''),
     { method: 'GET' },
   );
   if (!relayed.ok) {
@@ -726,6 +728,8 @@ type GitStatusResponse =
       ok: true;
       gitRepo?: boolean;
       gitSyncStatus?: { ok: boolean; error?: string; waiting?: boolean; at: number } | null;
+      /** Missing: the host is too old to fetch. */
+      fetchStatus?: { ok: boolean; error?: string; at: number } | null;
       privateFilesWarning?: string;
     }
   | { ok: false; error: string };
@@ -738,12 +742,13 @@ type GitStatusResponse =
 async function handleGetGitStatus(tabId: number): Promise<GitStatusResponse> {
   const relayed = await relayForTab(tabId, '/git-status', { method: 'GET' });
   if (!relayed.ok) return relayed;
-  const { gitRepo, gitSyncStatus, privateFilesWarning } = (await relayed.resp.json()) as {
+  const { gitRepo, gitSyncStatus, fetchStatus, privateFilesWarning } = (await relayed.resp.json()) as {
     gitRepo?: boolean;
     gitSyncStatus?: { ok: boolean; error?: string; waiting?: boolean; at: number } | null;
+    fetchStatus?: { ok: boolean; error?: string; at: number } | null;
     privateFilesWarning?: string | null;
   };
-  return { ok: true, gitRepo, gitSyncStatus, privateFilesWarning: privateFilesWarning ?? undefined };
+  return { ok: true, gitRepo, gitSyncStatus, fetchStatus, privateFilesWarning: privateFilesWarning ?? undefined };
 }
 
 // ---------------------------------------------------------------------------

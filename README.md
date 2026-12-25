@@ -205,6 +205,17 @@ desktop, and your agent sees it there.
   note you send. If the same note was changed on both computers, stikfix
   overwrites neither and asks you to run `git pull`. Two notes may end up with
   the same number; each keeps its own file and pin.
+- **Get your teammates' notes by themselves (optional, off by default):** turn on
+  **"Fetch teammates' notes from git"** in the popup. While Review Mode is on in
+  a visible tab, stikfix then asks the remote about once a minute, and new notes,
+  answers and archived notes appear on the page and in `notes/`. It works with or
+  without "Sync notes to git", needs git 2.29 or newer, and sends nothing.
+  It takes only commits that change nothing but notes. If a teammate pushed code
+  first, later notes wait until you run `git pull`; the popup tells you. Your own
+  changes are never overwritten. With unpushed commits of your own, new notes
+  wait until you run `git pull`; the popup tells you that too. As with every
+  background fetch, `git push --force-with-lease` no longer protects against
+  pushes that you have not seen. Add `--force-if-includes` to it.
 - **Update both parts:** after updating the host, update the extension too.
   The new host does not sync notes from extension 1.7.1 or older.
 - **When a sync fails,** the note is still saved on your computer, and stikfix
@@ -255,7 +266,7 @@ npm run check        # full gate: tsc, clean-room check, host smoke test, all te
 Useful scripts:
 
 - `npm run dev` — WXT dev server with HMR for the extension.
-- `npm run host -- --root /path/to/project --origin http://localhost:3000` — start the host directly from a terminal (the Desktop launcher is the easy path; this is the manual one). On Windows PowerShell, use the equals form (`--root=C:\path`) or set `STIKFIX_ROOT` / `STIKFIX_ORIGINS` env vars, since npm 11.x swallows unknown `--flags`.
+- `npm run host -- --root /path/to/project --origin http://localhost:3000` — start the host directly from a terminal (the Desktop launcher is the easy path; this is the manual one). Run it on the system that has your browser: a host inside WSL cannot pair with a browser on Windows. On Windows PowerShell, use the equals form (`--root=C:\path`) or set `STIKFIX_ROOT` / `STIKFIX_ORIGINS` env vars, since npm 11.x swallows unknown `--flags`.
 
 **Removing stikfix:**
 
@@ -263,7 +274,7 @@ Useful scripts:
 npx --yes stikfix@latest uninstall
 ```
 
-If a host is still running, the command says how to stop it. This removes the native-messaging manifest, the launcher, autostart, the local config, the review-notes skill, the installed host and the `stikfix-extension` folder. Then remove stikfix on the extensions page of your browser. Your notes stay. A launcher on a Desktop that OneDrive manages may be left over.
+If a host is still running, the command says how to stop it. Stop it: a host that keeps running makes its small folder for port and token in your home folder again. This removes the native-messaging manifest, the launcher, autostart, the local config, the review-notes skill, the installed host and the `stikfix-extension` folder. Then remove stikfix on the extensions page of your browser. Your notes stay. A launcher on a Desktop that OneDrive manages may be left over.
 
 ### Architecture (one-liner)
 

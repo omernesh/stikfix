@@ -18,7 +18,7 @@ applies_to:
 
 stikfix collects no personal data and performs no analytics or telemetry. Everything a note contains (text, screenshots, page metadata) is written to your own disk over a local authenticated connection.
 
-Two features use the network: stikfix checks GitHub for new versions, and, only if you turn it on, "Sync notes to git" sends your notes to your project's own git remote.
+Three features use the network: stikfix checks GitHub for new versions, and, only if you turn them on, "Sync notes to git" sends your notes to your project's own git remote and "Fetch teammates' notes from git" gets new notes from it.
 
 ---
 
@@ -42,6 +42,7 @@ All captured data is sent only to **your own localhost host** (the `stikfix` npm
 
 - **Update checks.** The host asks GitHub for the latest version when it starts and every 6 hours. The browser, or the extension itself, looks for a new extension version about every hour. These requests contain nothing about you or your notes, but like any web request they show GitHub your IP address. An update to the host is downloaded only when you click it in the tray menu.
 - **Sync notes to git.** Off until you turn it on for a site. It then commits your notes, including screenshots and page addresses, to your project's git repository and pushes them to the remote you set up there. Anyone with access to that repository can read them.
+- **Fetch teammates' notes from git.** Off until you turn it on for a project folder. While Review Mode is on, stikfix then asks that same remote for new notes about once a minute. It sends none of your notes.
 
 stikfix has no server of its own.
 

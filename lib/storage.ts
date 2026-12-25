@@ -43,6 +43,8 @@ export const sfxPrefs = storage.defineItem<{
   reviewMode: Record<string, boolean>;
   showHints: boolean;
   gitSync: Record<string, boolean>;
+  /** "Fetch teammates' notes", per project folder like gitSync. Missing means off. */
+  fetchNotes?: Record<string, boolean>;
 }>(
   'local:sfxPrefs',
   // showHints defaults ON; gitSync defaults to {} (opt-in, OFF per project

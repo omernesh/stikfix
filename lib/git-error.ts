@@ -34,7 +34,7 @@ const FROM_GIT: Array<[RegExp, string]> = [
     'Your account may not push to the remote repository. Ask its owner for write access.',
   ],
   [
-    /could not resolve|failed to connect|couldn't connect|timed out|connection (refused|reset|closed)|network is unreachable|unable to access/i,
+    /could not resolve|failed to connect|couldn't connect|timed out|operation too slow|not responding|connection (refused|reset|closed)|network is unreachable|unable to access/i,
     'Git could not reach the remote. Check your internet connection. Your next note tries again and brings this one along.',
   ],
   [
@@ -72,6 +72,10 @@ const FROM_HOST: Array<[prefix: string, addition: string]> = [
   ['Not synced:', ''],
   ['this branch and the remote share no history', 'Check with "git remote -v" that the remote is the right one'],
   ['no branch is checked out', 'Check one out, then your next note syncs both'],
+  ['newer notes came after changes to the code', ''],
+  ['newer notes wait', ''],
+  ['the remote did not answer in time', ''],
+  ['you and someone else changed the same note', ''],
   ['the branch was switched while the note was being committed', 'Your next note syncs as usual'],
 ];
 
@@ -131,5 +135,17 @@ export function explainSyncError(raw: string): SyncProblem {
     text: text ?? 'Git reported a problem that stikfix does not know. "Details" shows what git says.',
     // The end is what matters: a commit hook may print a lot before it fails.
     details: words.length > MAX_DETAILS ? `…${words.slice(-MAX_DETAILS)}` : words,
+  };
+}
+
+/** The same for fetching the notes of others, which is tried again without a new note. */
+export function explainFetchError(raw: string): SyncProblem {
+  const { text, details } = explainSyncError(raw);
+  return {
+    text: text
+      .replace('Your next note tries again and brings this one along.', 'stikfix tries again by itself.')
+      .replace('Your next note tries again.', 'stikfix tries again by itself.')
+      .replace(/ (Check one out|Finish it), then your next note syncs(?: both)?\./, ' $1.'),
+    ...(details === undefined ? {} : { details }),
   };
 }

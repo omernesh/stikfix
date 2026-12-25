@@ -117,6 +117,14 @@ export function startPinPolling(
 }
 
 /**
+ * The notes that are on the page now. A change before the first poll is then seen by it, such as
+ * a teammate's note that git fetched right after review mode started.
+ */
+export function setPollBaseline(pins: PinSig[]): void {
+  if (_lastSig === null) _lastSig = sig(pins);
+}
+
+/**
  * Stop polling and remove all listeners. Idempotent.
  */
 export function stopPinPolling(): void {

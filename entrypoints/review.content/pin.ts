@@ -22,6 +22,7 @@
 import { DRAFT_KEPT, putCardAside } from './card.js';
 import { draftArea, loadDraft } from './draft-area.js';
 import { createDraftKeeper, draftPlace, dropDrafts, editToRestore, newRequestId } from '../../lib/drafts.js';
+import { setPollBaseline } from './poll.js';
 import { SFX_LIST_ANNOTATIONS, SFX_EDIT_ANNOTATION, SFX_DELETE_ANNOTATION, SFX_GET_SCREENSHOT } from '../../lib/types.js';
 import type { MsgEditAnnotation } from '../../lib/types.js';
 import { computePinPosition } from '../../lib/pin-position.js';
@@ -143,6 +144,7 @@ export async function mountPins(
   if (myToken !== _mountToken) return;
 
   const pins = resp.pins;
+  setPollBaseline(pins);
 
   // Say it once, not after every refresh.
   const unreadable = Number(resp.unreadable) || 0;
