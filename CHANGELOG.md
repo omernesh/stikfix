@@ -5,14 +5,14 @@ All notable changes to **stikfix** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.10.1] - 2026-12-29
 
 ### Fixed
 - Windows installer: unticking the desktop icon in an update also removes the icon that is already there.
 - If you choose "Allow" on a page where the browser permits no extensions, the popup opens and says so. Before, nothing happened.
 - "Note saved, but git sync is failing" stays on the page until the next note is saved. Before, it already went away when you clicked "Send".
 
-## [1.10.0] - Unreleased
+## [1.10.0] - 2026-12-28
 
 ### Updating
 - As with 1.9.0: click the update in the tray icon, or run `npx --yes stikfix@latest init`. Your notes, folders and settings stay as they are.
@@ -38,7 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `init` keeps the port of a host that was started with `--port`.
 - Windows: a host is recognized when its folder is written in other upper and lower case.
 
-## [1.9.0] - Unreleased
+## [1.9.0] - 2026-12-27
 
 ### Updating
 - **Windows installer:** click the update in the tray icon. The extension follows by itself.
@@ -68,7 +68,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - After sending, the page says "Saved as note 0001 in myapp" instead of a broken path. The first note in a folder also says how to go on ([#56](https://github.com/omernesh/stikfix/issues/56)).
 - Clicking a pin while writing a note no longer disables the + button.
 
-## [1.8.0] - 2026-12-24
+## [1.8.0] - 2026-12-25
 
 ### Upgrading from 1.7.1 or older
 **Run the Windows installer once** (or click the update in the tray icon, which does the same). The extension has a new ID, because the key that signed the old one was lost. Browsers treat it as a different extension, so the old one cannot update itself to it.
