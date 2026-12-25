@@ -50,6 +50,8 @@ export interface GitSyncStatus {
   error?: string;
   /** Not a failure: the notes are committed and go out with the owner's own next push. */
   waiting?: true;
+  /** The notes are committed but not on the remote, and nothing of the owner's holds them back. */
+  unsent?: true;
   at: number;
 }
 
@@ -145,7 +147,7 @@ export function getLastGitSyncStatus(root: string | null = lastRoot): GitSyncSta
 /**
  * The same, but asks git what may have changed since: notes that did not go out and that
  * the owner has pushed are fine now. And a host that was restarted still finds notes that
- * wait; `notesDir` is where to look then, and `at` is 0, because no sync took place.
+ * did not go out; `notesDir` is where to look then, and `at` is 0, because no sync took place.
  */
 export async function checkGitSyncStatus(root: string, notesDir?: string): Promise<GitSyncStatus | null> {
   const where = unpushedIn.get(root);
@@ -154,8 +156,8 @@ export async function checkGitSyncStatus(root: string, notesDir?: string): Promi
   }
   const last = getLastGitSyncStatus(root);
   if (last || !notesDir || !existsSync(notesDir) || !(await isGitRepo(root))) return last;
-  const waiting = await Repo.open(runGit, notesDir).then((repo) => repo.notesWait()).catch(() => false);
-  return getLastGitSyncStatus(root) ?? (waiting ? { ok: true, waiting: true, at: 0 } : null);
+  const left = await Repo.open(runGit, notesDir).then((repo) => repo.notesLeft()).catch(() => null);
+  return getLastGitSyncStatus(root) ?? (left && { ok: true, ...left, at: 0 });
 }
 
 /** Record that a requested sync did not run, and why. */
@@ -244,13 +246,14 @@ class Repo {
     );
   }
 
-  /** Are there notes on the current branch that wait for the owner's push? */
-  async notesWait(): Promise<boolean> {
+  /** Notes on the current branch that are not on the remote: do they wait for the owner's push? */
+  async notesLeft(): Promise<{ waiting: true } | { unsent: true } | null> {
     const branch = await this.ask(['symbolic-ref', '-q', 'HEAD']);
     const target = branch && (await this.pushTarget(branch).catch(() => null));
-    if (!branch || !target || !(await this.hasUnpushedNotes(branch))) return false;
+    if (!branch || !target || !(await this.hasUnpushedNotes(branch))) return null;
     const base = (await this.ask(['merge-base', target.tracking, branch]))?.split('\n')[0];
-    return !!base && this.hasOwnWork(base, branch, target.tracking);
+    if (!base) return null;
+    return (await this.hasOwnWork(base, branch, target.tracking)) ? { waiting: true } : { unsent: true };
   }
 
   /** Everything but the notes folder, as arguments for git. */
@@ -397,9 +400,9 @@ export function gitSyncNote(args: {
         if (isNothingToCommit(commitErr)) {
           // Already committed. Whether it also went out is what the last status says.
           if (unpushedIn.has(root)) return;
-          const waiting = branch !== '' && (await repo.notesWait());
-          record(root, { ok: true, ...(waiting ? { waiting } : {}) });
-          if (waiting) unpushedIn.set(root, { repo, branch });
+          const left = branch ? await repo.notesLeft() : null;
+          record(root, { ok: true, ...left });
+          if (left) unpushedIn.set(root, { repo, branch });
           return;
         }
         throw commitErr;
