@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { gitSyncNote, getLastGitSyncStatus, isGitRepo, NOT_A_GIT_REPO, __resetGitSyncStateForTests } from '../src/git-sync.js';
+import { gitSyncNote, checkGitSyncStatus, getLastGitSyncStatus, isGitRepo, NOT_A_GIT_REPO, __resetGitSyncStateForTests } from '../src/git-sync.js';
 
 let base: string;
 const git = (cwd: string, ...args: string[]) =>
@@ -100,6 +100,7 @@ describe('git-sync between two computers', () => {
   const N3 = '0003-20260101-120000.md';
   const onRemote = (path: string) => git(base, '--git-dir=remote.git', 'show', `main:${path}`);
   const log = () => git(base, '--git-dir=remote.git', 'log', '--format=%s', 'main');
+  const waits = (root: string) => getLastGitSyncStatus(root)?.waiting === true;
   const ok = (root: string) => assert.equal(getLastGitSyncStatus(root)?.error, undefined);
 
   // What the owner can do to a note that is already synced, before sending another.
@@ -132,8 +133,8 @@ describe('git-sync between two computers', () => {
           ok(desktop);
 
           const notes = change.expected.map((f) => `notes/${f}`);
-          assert.deepEqual(remoteFiles(), ['app.txt', ...notes].sort());
-          change.check?.();
+          assert.equal(waits(desktop), ownWork);
+          assert.deepEqual(remoteFiles(), ownWork ? ['app.txt', `notes/${N2}`] : ['app.txt', ...notes].sort());
           assert.equal(onRemote('app.txt'), 'v1', 'my own work is not published');
           assert.doesNotMatch(log(), /wip/);
           assert.equal(git(desktop, 'status', '--porcelain'), '');
@@ -144,28 +145,16 @@ describe('git-sync between two computers', () => {
           assert.equal(textOf(join(desktop, 'app.txt')), ownWork ? 'my own commit\n' : 'v1\n');
           git(desktop, 'push', '-q'); // and my own push still goes through
           assert.equal(onRemote('app.txt'), ownWork ? 'my own commit' : 'v1');
+          assert.deepEqual(remoteFiles(), ['app.txt', ...notes].sort());
+          change.check?.();
+          assert.equal(git(desktop, 'log', '--format=%s', '--merges', '--grep=^stikfix: note'), '', 'no merge commit of ours');
         });
       }
     }
   }
 
-  for (const pull of ['--no-rebase', '--rebase']) {
-    test(`a teammate changes my published note; I pull ${pull} with unpushed work`, async () => {
-      writeFileSync(join(desktop, 'app.txt'), 'my own commit\n');
-      git(desktop, 'commit', '-qam', 'wip');
-      await capture(desktop, N1);
-      git(laptop, 'pull', '-q');
-      writeFileSync(join(laptop, 'notes', N1), 'resolved by a teammate\n');
-      git(laptop, 'commit', '-qam', 'resolve');
-      git(laptop, 'push', '-q');
-
-      git(desktop, 'pull', '-q', '--no-edit', pull);
-      assert.equal(textOf(join(desktop, 'notes', N1)), 'resolved by a teammate\n');
-    });
-  }
-
-  test('unpushed work stays private even when nobody else pushed, and can be pushed later', async () => {
-    writeFileSync(join(desktop, 'app.txt'), 'my own commit\n');
+  test('with unpushed work a note waits, my work stays private, and an amended change is not lost', async () => {
+    writeFileSync(join(desktop, 'app.txt'), 'one\n');
     git(desktop, 'commit', '-qam', 'wip');
     writeFileSync(join(desktop, 'staged.txt'), 'staged, not committed\n');
     git(desktop, 'add', 'staged.txt');
@@ -174,13 +163,26 @@ describe('git-sync between two computers', () => {
     await capture(desktop, N1);
     await capture(desktop, N2);
     ok(desktop);
-    assert.deepEqual(remoteFiles(), ['app.txt', `notes/${N1}`, `notes/${N2}`]);
-    assert.doesNotMatch(log(), /wip/);
+    assert.equal((await checkGitSyncStatus(desktop))?.waiting, true);
+    assert.deepEqual(remoteFiles(), ['app.txt']);
     assert.equal(git(desktop, 'status', '--porcelain'), 'A  staged.txt');
-    git(desktop, 'merge-base', '--is-ancestor', wip, 'HEAD'); // throws if my commit was rewritten
+    assert.equal(git(desktop, 'rev-parse', 'HEAD~2'), wip, 'only the two note commits on top');
 
-    git(desktop, 'push', '-q'); // no pull needed: the remote has nothing I lack
-    assert.match(log(), /wip/);
+    writeFileSync(join(desktop, 'app.txt'), 'two\n');
+    git(desktop, 'commit', '-qa', '--amend', '--no-edit');
+    writeFileSync(join(laptop, 'other.txt'), 'theirs\n');
+    git(laptop, 'add', '.');
+    git(laptop, 'commit', '-qm', 'theirs');
+    git(laptop, 'push', '-q');
+    git(desktop, 'pull', '-q', '--rebase');
+    assert.equal(textOf(join(desktop, 'app.txt')), 'two\n');
+    assert.equal((await checkGitSyncStatus(desktop))?.waiting, true, 'pulled, but not pushed yet');
+
+    git(desktop, 'push', '-q');
+    assert.deepEqual(remoteFiles(), ['app.txt', `notes/${N1}`, `notes/${N2}`, 'other.txt', 'staged.txt']);
+    assert.equal((await checkGitSyncStatus(desktop))?.waiting, undefined, 'pushed, so nothing waits');
+    await capture(desktop, N3);
+    assert.ok(remoteFiles().includes(`notes/${N3}`), 'and the next note goes out by itself again');
   });
 
   const hook = (root: string, name: string, script: string) =>
@@ -189,8 +191,6 @@ describe('git-sync between two computers', () => {
   for (const [when, name] of [['pushed', 'pre-push'], ['committed', 'post-commit']]) {
     test(`switching branches while a note is being ${when} never loses it`, async () => {
       git(desktop, 'branch', 'feature');
-      writeFileSync(join(desktop, 'app.txt'), 'my own commit\n');
-      git(desktop, 'commit', '-qam', 'wip');
       const feature = git(desktop, 'rev-parse', 'feature');
       hook(desktop, name, 'git checkout -q feature');
       await capture(desktop, N1);
@@ -204,21 +204,18 @@ describe('git-sync between two computers', () => {
       git(desktop, 'merge', '-q', '--no-edit', 'feature');
       git(desktop, 'pull', '-q', '--no-rebase', '--no-edit');
       assert.ok(existsSync(join(desktop, 'notes', N1)));
-      assert.doesNotMatch(log(), /wip/);
     });
   }
 
-  test('a note commit undone during the push is not marked as merged', async () => {
-    writeFileSync(join(desktop, 'app.txt'), 'my own commit\n');
-    git(desktop, 'commit', '-qam', 'wip');
-    const wip = git(desktop, 'rev-parse', 'HEAD');
+  test('a note commit undone during the push comes back with a pull', async () => {
+    const before = git(desktop, 'rev-parse', 'HEAD');
     hook(desktop, 'pre-push', 'git reset -q --hard HEAD~1');
     await capture(desktop, N1);
     rmSync(join(desktop, '.git', 'hooks', 'pre-push'));
     ok(desktop);
-    assert.equal(git(desktop, 'rev-parse', 'HEAD'), wip);
+    assert.equal(git(desktop, 'rev-parse', 'HEAD'), before);
     git(desktop, 'pull', '-q', '--no-rebase', '--no-edit');
-    assert.ok(existsSync(join(desktop, 'notes', N1)), 'the published note comes back');
+    assert.ok(existsSync(join(desktop, 'notes', N1)));
   });
 
   test('my edits inside an unpushed merge commit stay private', async () => {
@@ -234,7 +231,8 @@ describe('git-sync between two computers', () => {
     await capture(desktop, N1);
     ok(desktop);
     assert.equal(onRemote('app.txt'), 'v1');
-    assert.deepEqual(remoteFiles(), ['app.txt', `notes/${N1}`, 'other.txt']);
+    assert.ok(waits(desktop));
+    assert.deepEqual(remoteFiles(), ['app.txt', 'other.txt']);
     git(desktop, 'push', '-q');
     assert.equal(onRemote('app.txt'), 'edited in the merge');
   });
@@ -269,7 +267,13 @@ describe('git-sync between two computers', () => {
     await capture(laptop, N1);
     await capture(web, N2);
     ok(web);
-    assert.deepEqual(remoteFiles(), ['app.txt', `notes/${N1}`, `packages/my web/notes/${N2}`]);
+    assert.ok(waits(web));
+    git(desktop, 'pull', '-q', '--rebase');
+    await capture(web, N3);
+    assert.equal((await checkGitSyncStatus(web))?.waiting, true);
+    git(desktop, 'push', '-q');
+    assert.equal((await checkGitSyncStatus(web))?.waiting, undefined);
+    assert.deepEqual(remoteFiles(), ['app.txt', `notes/${N1}`, `packages/my web/index.html`, `packages/my web/notes/${N2}`, `packages/my web/notes/${N3}`]);
   });
 
   test('a branch without upstream is not published; says what to do', async () => {

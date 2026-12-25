@@ -190,8 +190,8 @@ desktop, and your agent sees it there.
 - **What it does:** after writing a captured note (and any screenshot PNGs)
   to disk, the host commits `notes/` and pushes it. It never pushes your own
   unpushed commits and never touches your code changes. While you have unpushed
-  commits, the notes are pushed as a separate commit, and that commit is linked
-  into your local branch so that your next pull or push goes through as usual.
+  commits, the notes are only committed; they go out with your next `git push`,
+  and the popup says so.
 - **First push:** the branch must already exist on the remote. Run
   `git push -u` once for a new branch; stikfix does not publish a branch for you.
 - **Multi-computer workflow:** capture notes on machine A → they're pushed
