@@ -5,6 +5,7 @@ on:
     branches: [claude/wizardly-cerf-ts79jn-clean-pc]
 permissions:
   contents: read
+  actions: read
 jobs:
   walk:
     runs-on: windows-latest
@@ -12,7 +13,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [npx, hang]
+        mode: [npx, journey, red]
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -25,9 +28,25 @@ jobs:
           Set-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' ShellSmartScreenLevel Warn
           Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer' SmartScreenEnabled Warn
           New-Item -ItemType Directory C:\walk | Out-Null; Copy-Item walk\* C:\walk; Set-Location C:\walk
+          if ('${{ matrix.mode }}' -eq 'red') {
+            git clone -q -b claude/wizardly-cerf-ts79jn-new-user https://github.com/omernesh/stikfix C:\red; Set-Location C:\red
+            npm ci --no-audit --no-fund | Out-Null
+            git checkout -q v1.11.0 -- bin/host-restart.ts 2>$null; if ($LASTEXITCODE) { git fetch -q --tags; git checkout -q v1.11.0 -- bin/host-restart.ts }
+            foreach ($round in 'old code', 'new code') {
+              "== $round"; npx tsc -p tsconfig.host.json
+              node --import ./scripts/test-home.mjs --test --test-name-pattern "kept waiting" dist/host/test/host-restart.test.js
+              if (-not $?) { $f = Get-ChildItem dist -Recurse -Filter host-restart.test.js; "$f" }
+              git checkout -q HEAD -- bin/host-restart.ts
+            }
+            exit 0
+          }
           npm init -y | Out-Null; npm i playwright-core@1.56.1 --no-audit --no-fund
           $v = if ('${{ matrix.mode }}' -eq 'update') { '1.10.3' } else { '1.11.0' }
           Invoke-WebRequest "https://github.com/omernesh/stikfix/releases/download/v$v/stikfix-setup-$v.exe" -OutFile C:\walk\setup.exe
+          if ('${{ matrix.mode }}' -eq 'journey') {
+            while ((gh api repos/omernesh/stikfix/actions/runs/51860020668 --jq .status) -ne 'completed') { Start-Sleep 15 }
+            gh run download 51860020668 -R omernesh/stikfix -D C:\build; Copy-Item (Get-ChildItem C:\build -Recurse -Filter stikfix-setup-1.12.0.exe).FullName C:\walk\setup.exe -Force
+          }
           if ('${{ matrix.mode }}' -eq 'hang') { node hang.cjs } else { node new.cjs ${{ matrix.mode }} C:\walk\setup.exe }
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
