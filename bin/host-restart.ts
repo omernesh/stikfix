@@ -14,6 +14,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { readFileSync, readdirSync, readlinkSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { PORT_RANGE_END, PORT_RANGE_START } from '../host/src/bind.js';
+import { powershellEnv } from '../host/src/powershell-env.js';
 import { findRunningHost, isSameFolder, probePort, type RunningHost } from '../host/src/probe.js';
 
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
@@ -120,7 +121,9 @@ function startDetached(program: string, args: string[]): void {
     const script = `$ErrorActionPreference = 'Stop'; Start-Process -WindowStyle Hidden -FilePath ${text(program)} -ArgumentList ${text(quoted)}`;
     try {
       const encoded = Buffer.from(script, 'utf16le').toString('base64');
-      execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], { stdio: 'ignore', windowsHide: true, timeout: 30_000 });
+      execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
+        stdio: 'ignore', windowsHide: true, timeout: 30_000, env: powershellEnv(),
+      });
       return;
     } catch {
       // no PowerShell: start it directly
