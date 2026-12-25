@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -63,7 +64,7 @@ describe('git-sync between two computers', () => {
     desktop = clone('desktop');
   });
   // Windows: git's connection program ends a moment after the test server.
-  afterEach(() => { rmSync(base, { recursive: true, force: true, maxRetries: 40, retryDelay: 250 }); });
+  afterEach(() => rm(base, { recursive: true, force: true, maxRetries: 40, retryDelay: 250 }));
 
   test('an unfinished file is not committed, and one that already was goes away with the next note', async () => {
     const temp = join(laptop, 'notes', '.0001-20260101-100000.md.3f0c1f0e-0000-4000-8000-000000000000.tmp');
@@ -381,7 +382,7 @@ describe('git-sync between two computers', () => {
         if (saved === undefined) delete process.env['SSH_ASKPASS'];
         else process.env['SSH_ASKPASS'] = saved;
         server.closeAllConnections();
-        server.close();
+        await new Promise((done) => server.close(done));
       }
     });
 
