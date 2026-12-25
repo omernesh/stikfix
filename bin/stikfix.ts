@@ -414,6 +414,12 @@ if (subcommand === 'init' && !wantsHelp) {
 } else if (subcommand === 'uninstall' && !wantsHelp) {
   const browser: TargetBrowser = resolveBrowser(values['browser']);
 
+  try {
+    removeHost(homedir());
+  } catch (err) {
+    console.error('stikfix uninstall: could not remove ' + hostDir(homedir()) + ':', String(err));
+  }
+
   // Shared teardown (also used by the standalone exe's `uninstall` subcommand)
   // — removes the native-host manifest/registry keys/launchers, the startup
   // autoload entry, and config.json. Each step is idempotent internally.
@@ -433,11 +439,6 @@ if (subcommand === 'init' && !wantsHelp) {
   const skillRemoval = removeReviewNotesSkill(homedir());
 
   const extensionRemoval = removeExtension(homedir());
-  try {
-    removeHost(homedir());
-  } catch (err) {
-    console.error('stikfix uninstall: could not remove ' + hostDir(homedir()) + ':', String(err));
-  }
 
   console.log('stikfix is removed from this computer. Your notes stay where they are.');
   console.log('  host, launcher, autostart and settings removed');

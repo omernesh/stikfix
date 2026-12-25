@@ -6,4 +6,4 @@ The static page for <https://stikfix.nesher.co>. There is no build step: publish
 npx wrangler pages deploy site --project-name stikfix
 ```
 
-`_headers` sets the security headers. The page loads nothing from other sites.
+`_headers` sets the security headers. Its `no-transform` keeps Cloudflare from adding its statistics script. The page loads nothing from other sites.

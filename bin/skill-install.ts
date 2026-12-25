@@ -6,8 +6,8 @@
  * flow on import. bin/stikfix.ts imports these and wires them into the CLI.
  */
 
-import { mkdirSync, writeFileSync, existsSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, writeFileSync, existsSync, rmSync, rmdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 /**
  * Install the review-notes skill into the user-level Claude Code skills dir
@@ -35,6 +35,11 @@ export function removeReviewNotesSkill(homeDir: string): { removed: boolean; pat
   try {
     if (existsSync(path)) {
       rmSync(path, { force: true });
+      try {
+        rmdirSync(dirname(path)); // only if nothing else is in it
+      } catch {
+        /* the folder stays */
+      }
       return { removed: true, path };
     }
   } catch {

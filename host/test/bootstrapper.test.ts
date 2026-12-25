@@ -17,7 +17,7 @@
 import { test, describe, before, after, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { dirname, join, isAbsolute } from 'node:path';
 import {
@@ -36,7 +36,9 @@ import {
   launcherDir,
   registerNativeHost,
   nativeWrapperPath,
+  teardownHost,
 } from '../src/bootstrap/register.js';
+import { trayScriptPath } from '../src/tray.js';
 import { buildPickerArgs } from '../src/folder-picker.js';
 import { deriveExtensionId, STABLE_EXTENSION_ID, MANIFEST_PUBLIC_KEY } from '../src/extension-id.js';
 
@@ -1079,6 +1081,36 @@ describe('macOS and Linux: finding node, and Edge', { skip: process.platform ===
       assert.ok(enumerateArtifacts({ plat, home }).paths.includes(edge));
       unregisterNativeHost({ plat, home });
       assert.ok(!existsSync(edge));
+    });
+  }
+});
+
+describe('teardownHost', () => {
+  for (const plat of ['win32', 'darwin', 'linux'] as const) {
+    test(`${plat}: leaves nothing of ours, and keeps a file that is not ours`, {
+      // It would remove the registry entries of a stikfix that is installed here.
+      skip: plat === 'win32' && process.platform === 'win32' && 'scripts/installer-test.ps1 checks this',
+    }, () => {
+      const home = mkdtempSync(join(tmpdir(), 'sfx-teardown-'));
+      try {
+        const ours = [launcherDir(plat, home), join(home, '.config', 'stikfix')];
+        const fill = () => {
+          for (const dir of ours) mkdirSync(dir, { recursive: true });
+          writeFileSync(join(home, '.config', 'stikfix', 'config.json'), '{}');
+          if (plat === 'win32') writeFileSync(trayScriptPath(home), 'x');
+        };
+        fill();
+        teardownHost({ plat, home });
+        for (const dir of ours) assert.ok(!existsSync(dir), dir);
+        teardownHost({ plat, home });
+
+        fill();
+        writeFileSync(join(ours[0], 'mine.txt'), 'x');
+        teardownHost({ plat, home });
+        assert.deepEqual(readdirSync(ours[0]), ['mine.txt']);
+      } finally {
+        rmSync(home, { recursive: true, force: true });
+      }
     });
   }
 });

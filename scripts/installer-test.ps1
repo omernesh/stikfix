@@ -76,6 +76,9 @@ function Uninstall-Stikfix {
   foreach ($key in $policies) { Check "no stikfix entry in $key" (-not ((Get-Entries $key) -match "^($newId|$oldId);")) }
   Check 'the host is stopped' (-not (Get-Process stikfix-host -ErrorAction SilentlyContinue))
   Check 'the host program is gone' (-not (Test-Path "$app\stikfix-host.exe"))
+  foreach ($dir in '.config\stikfix', '.local\share\stikfix', '.claude\skills\review-notes') {
+    Check "nothing is left in $dir" (-not (Test-Path "$env:USERPROFILE\$dir"))
+  }
   Check 'the note is untouched' ((Get-Content "$notes\notes\0001-test.md") -eq 'keep me')
 }
 

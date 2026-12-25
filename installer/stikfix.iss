@@ -96,6 +96,10 @@ Filename: "{sys}\wscript.exe"; Parameters: "//Nologo ""{%USERPROFILE}\.local\sha
 [UninstallRun]
 Filename: "{app}\stikfix-host.exe"; Parameters: "uninstall"; Flags: runhidden; RunOnceId: "StikfixTeardown"
 
+[Messages]
+; The last box of the uninstaller. A hand-loaded extension is out of its reach.
+UninstalledAll=%1 was successfully removed from your computer.%n%nIf you loaded the extension by hand, also remove it on the extensions page of your browser.
+
 [Code]
 var
   NotesPage: TInputDirWizardPage;

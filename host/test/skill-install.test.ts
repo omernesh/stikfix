@@ -91,7 +91,15 @@ describe('removeReviewNotesSkill', () => {
     const result = removeReviewNotesSkill(home);
     assert.equal(result.removed, true);
     assert.equal(result.path, installed.path);
-    assert.equal(existsSync(result.path), false);
+    assert.equal(existsSync(join(home, '.claude', 'skills', 'review-notes')), false);
+  });
+
+  test('keeps the folder when something else is in it', () => {
+    const { path } = installReviewNotesSkill(home, 'content');
+    const mine = join(path, '..', 'mine.md');
+    writeFileSync(mine, 'x');
+    assert.equal(removeReviewNotesSkill(home).removed, true);
+    assert.ok(existsSync(mine));
   });
 
   test('is a no-op when the file is absent (removed:false), never throwing', () => {
