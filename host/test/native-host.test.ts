@@ -15,6 +15,7 @@ import {
   decodeNativeMessages,
   sendNativeMessage,
 } from '../src/native-msg.js';
+import { NoFolderDialogError, pickFolder } from '../src/folder-picker.js';
 import { validateChosenFolder, handlePickFolder, handleStartHost } from '../src/native-host.js';
 
 // ---------------------------------------------------------------------------
@@ -314,6 +315,25 @@ describe('handlePickFolder — FOLDER_PICKED frame shape (ONB-04)', () => {
     assert.strictEqual(frame.type, 'FOLDER_PICKED');
     assert.strictEqual(frame.origin, 'https://example.com');
     assert.strictEqual(frame.folder, null);
+  });
+
+  test('no program that can show a dialog → ERROR that says what to install', async () => {
+    const cap = captureFrame();
+    const pick = async (): Promise<string | null> => { throw new NoFolderDialogError(); };
+    await handlePickFolder('https://example.com', pick, 'linux', cap.out);
+    const frame = cap.read() as { type?: string; error?: string } | null;
+    assert.strictEqual(frame?.type, 'ERROR');
+    assert.match(frame?.error ?? '', /zenity/);
+  });
+
+  test('Linux without zenity and kdialog: pickFolder reports it instead of a cancel', { skip: process.platform === 'win32' }, async () => {
+    const path = process.env['PATH'];
+    process.env['PATH'] = realDir; // nothing in it
+    try {
+      await assert.rejects(pickFolder('x', 'linux'), NoFolderDialogError);
+    } finally {
+      process.env['PATH'] = path;
+    }
   });
 
   test('pick resolves a system directory → folder:null (deny-list)', async () => {

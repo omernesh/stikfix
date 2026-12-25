@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Windows installer: unticking the desktop icon in an update also removes the icon that is already there.
 - If you choose "Allow" on a page where the browser permits no extensions, the popup opens and says so. Before, nothing happened.
 - "Note saved, but git sync is failing" stays on the page until the next note is saved. Before, it already went away when you clicked "Send".
+- Linux without `zenity` and `kdialog`: stikfix now says that it cannot show the folder dialog and what to install. Before, it said that you chose no folder.
+- `npx stikfix init --help` and `uninstall --help` show the help. Before, they installed or removed stikfix.
+
+### Changed
+- `init` says in plain words what to do next, and no longer lists internal details. On Linux it names the entry in the applications menu.
+- `uninstall` gives the command that stops a host that is still running.
+- A host that you start in a terminal window says that it is running and that the window must stay open. Before, it printed a technical line with its access token.
 
 ## [1.10.0] - Unreleased
 

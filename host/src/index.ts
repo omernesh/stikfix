@@ -33,6 +33,10 @@ import { runUpdateCheck } from './update-check.js';
  * process.argv.slice(2)) instead of being read from the global process.argv.
  * `installed` is true for the exe, which the Windows installer updates.
  */
+export function runningText(notesDir: string): string {
+  return `stikfix ${VERSION} is running. Keep this window open while you use stikfix.\nDefault folder for notes: ${notesDir}`;
+}
+
 export async function startHttpHost(argv: string[] = process.argv.slice(2), installed = false): Promise<void> {
   // -------------------------------------------------------------------------
   // CLI parsing (preserve Phase 1 stub options block — HOST-13)
@@ -141,8 +145,9 @@ export async function startHttpHost(argv: string[] = process.argv.slice(2), inst
   void protectPrivateFiles(cfg.root);
   for (const dir of new Set([cfg.root, cfg.notesDir])) void removeLeftovers(dir);
 
-  // Startup JSON line — read by smoke test via readline (Pattern 12)
-  console.log(JSON.stringify({
+  // Startup JSON line — read by smoke test via readline (Pattern 12). A person who opened the
+  // host in a terminal window gets a sentence instead, and no token on the screen.
+  console.log(process.stdout.isTTY ? runningText(cfg.notesDir) : JSON.stringify({
     app: 'stikfix',
     name: cfg.name,
     root: cfg.root,

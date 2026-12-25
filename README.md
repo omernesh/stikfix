@@ -99,14 +99,14 @@ This turnkey installer:
 
 - registers the secure native-messaging host for **Chrome and Edge** (user-level, no admin rights),
 - sets up a default notes folder, `stikfix-notes` in your home folder (on Windows in Documents). Choose another with `--root <folder>`,
-- creates a **"Stikfix Host" launcher on your Desktop** so you can start the backend with a double-click — no terminal babysitting,
+- creates a **"Stikfix Host" launcher**: on Windows on your Desktop, on Linux in the applications menu, on a Mac a file that the command names,
 - puts the ready-built extension in **`stikfix-extension`** in your home folder.
 
 > **Keep it current:** re-run `npx --yes stikfix@latest init` anytime to update the host and the extension. Your default folder stays the same. The loaded extension then reloads itself. A host that is still running is replaced with the new version.
 
 #### 2. Start the host
 
-Double-click the **Stikfix Host** launcher on your Desktop. Double-clicking again is safe (it won't launch a second copy). The host listens on a port in the `39240–39260` range; the extension discovers it automatically.
+Open the **Stikfix Host** launcher. On macOS and Linux it opens a window: keep that open while you use stikfix. Starting it again is safe (it won't launch a second copy). The host listens on a port in the `39240–39260` range; the extension discovers it automatically.
 
 #### 3. Load the extension
 
@@ -263,7 +263,7 @@ Useful scripts:
 npx --yes stikfix@latest uninstall
 ```
 
-Stop the host first. This removes the native-messaging manifest, the launcher, autostart, the local config, the review-notes skill, the installed host and the `stikfix-extension` folder. Then remove stikfix on the extensions page of your browser. Your notes stay. A launcher on a Desktop that OneDrive manages, or an empty folder, may be left over.
+If a host is still running, the command says how to stop it. This removes the native-messaging manifest, the launcher, autostart, the local config, the review-notes skill, the installed host and the `stikfix-extension` folder. Then remove stikfix on the extensions page of your browser. Your notes stay. A launcher on a Desktop that OneDrive manages, or an empty folder, may be left over.
 
 ### Architecture (one-liner)
 

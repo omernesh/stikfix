@@ -648,7 +648,7 @@ function _doSend(
                 (pick: PickFolderResponse | undefined) => {
                   if (chrome.runtime.lastError || !pick) {
                     restoreControls();
-                    showToastFn('No folder chosen — note not saved. Drop again to pick one.', true);
+                    showToastFn('No folder chosen, so the note is not saved yet. Click Send to choose one.', true);
                     return;
                   }
                   if (pick.ok) {
@@ -658,7 +658,7 @@ function _doSend(
                   } else if (pick.cancelled) {
                     // User dismissed the dialog — retrying the pick is the fix.
                     restoreControls();
-                    showToastFn('No folder chosen — note not saved. Drop again to pick one.', true);
+                    showToastFn('No folder chosen, so the note is not saved yet. Click Send to choose one.', true);
                   } else {
                     // Real host/native error — surface it (host not running, etc.).
                     restoreControls();
@@ -1237,7 +1237,7 @@ function _doElementSend(
                     if (chrome.runtime.lastError || !pick) {
                       restoreControls();
                       sendBtn.disabled = textarea.value.trim().length === 0;
-                      showToastFn('No folder chosen — note not saved. Drop again to pick one.', true);
+                      showToastFn('No folder chosen, so the note is not saved yet. Click Send to choose one.', true);
                       return;
                     }
                     if (pick.ok) {
@@ -1249,7 +1249,7 @@ function _doElementSend(
                       // User dismissed the dialog — retrying the pick is the fix.
                       restoreControls();
                       sendBtn.disabled = textarea.value.trim().length === 0;
-                      showToastFn('No folder chosen — note not saved. Drop again to pick one.', true);
+                      showToastFn('No folder chosen, so the note is not saved yet. Click Send to choose one.', true);
                     } else {
                       // Real host/native error — surface it (host not running, etc.).
                       restoreControls();

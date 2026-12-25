@@ -1,7 +1,7 @@
 // Runs before `npm pack` and `npm publish`: the package has to contain the built extension in
 // the version that is being published, and its bundled programs have to start.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,6 +21,16 @@ if (built !== wanted) fail(`The built extension is ${built}, but the package is 
 
 const home = mkdtempSync(join(tmpdir(), 'sfx-package-'));
 try {
+  // Asking for help must not install anything.
+  const help = spawnSync(process.execPath, [file('dist/host/stikfix-init.cjs'), 'init', '--help'], {
+    env: { ...process.env, HOME: home, USERPROFILE: home },
+    encoding: 'utf8',
+    timeout: 10_000,
+  });
+  if (help.status !== 0 || !help.stdout.includes('Usage:') || readdirSync(home).length > 0) {
+    fail(`The install command does not show its help: ${help.stderr}`);
+  }
+
   // Without a config the pairing helper answers with an error; what counts is that it answers.
   const message = Buffer.from('{"type":"GET_TOKEN"}');
   const length = Buffer.alloc(4);

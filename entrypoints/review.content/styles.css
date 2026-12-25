@@ -133,7 +133,7 @@
 }
 
 /* Inline confirmation / error message.
- * FIX 3: a long toast (e.g. "No folder chosen — note not saved. Drop again to
+ * FIX 3: a long toast (e.g. "No folder chosen, so the note is not saved yet. Click Send to
  * pick one.") must NOT push the dropdown/Send/icon/× out of alignment. Let the
  * feedback take remaining space and truncate with an ellipsis (min-width:0 is
  * required for a flex child to shrink below its content width). The control row

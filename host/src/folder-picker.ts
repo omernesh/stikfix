@@ -85,10 +85,20 @@ export function buildPickerArgs(
 // pickFolder — invoke the OS dialog and return the chosen path
 // ---------------------------------------------------------------------------
 
+/** Trying again cannot help here, so the message says what does. */
+export class NoFolderDialogError extends Error {
+  constructor() {
+    super(
+      'stikfix cannot show a folder dialog, because zenity and kdialog are both missing. ' +
+        'Install one of them, for example with: sudo apt install zenity. Then try again.',
+    );
+  }
+}
+
 /**
  * Open a native OS folder-picker dialog and return the chosen absolute path,
- * or null if the user cancels, the dialog binary is not available, or the
- * timeout (120 s) is exceeded.
+ * or null if the user cancels or the timeout (120 s) is exceeded. Throws
+ * NoFolderDialogError on a Linux without a program that can show one.
  *
  * Uses execFile (not exec) with a static argument array — T-09-01.
  * The returned path should be validated with isInsideDir before use.
@@ -139,8 +149,7 @@ export async function pickFolder(
   const kdialogResult = await tryLinuxPicker('kdialog', title);
   if (kdialogResult !== undefined) return kdialogResult;
 
-  // Headless fallback: return null (native host falls back to --root config)
-  return null;
+  throw new NoFolderDialogError();
 }
 
 /**

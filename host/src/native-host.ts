@@ -20,7 +20,7 @@ import { join, basename, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { spawn } from 'node:child_process';
 import { sendNativeMessage, readNativeMessages } from './native-msg.js';
-import { pickFolder } from './folder-picker.js';
+import { NoFolderDialogError, pickFolder } from './folder-picker.js';
 import { validateChosenFolder } from './validate-folder.js';
 
 // Re-export so existing importers (native-host.test.ts) keep working unchanged
@@ -267,7 +267,13 @@ export async function handlePickFolder(
   let chosen: string | null;
   try {
     chosen = await pickFn('Choose a folder for ' + (origin ?? 'this site'));
-  } catch {
+  } catch (err) {
+    if (err instanceof NoFolderDialogError) {
+      const frame = { type: 'ERROR', error: err.message };
+      if (out) sendNativeMessage(frame, out);
+      else sendNativeMessage(frame);
+      return;
+    }
     // Dialog spawn error — never crash; respond with null (no silent drop).
     chosen = null;
   }

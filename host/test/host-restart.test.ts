@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import { createServer, type AddressInfo } from 'node:net';
-import { describeRestart, hostKind, otherRoots, restartHost, stopCommand } from '../../bin/host-restart.js';
+import { describeRestart, hostKind, otherRoots, restartHost, stopCommand, stopCommands } from '../../bin/host-restart.js';
 import { isSameFolder } from '../src/probe.js';
 
 describe('which process counts as our host', () => {
@@ -169,6 +169,14 @@ describe('restartHost with real processes', () => {
     const port = Number(readFileSync(join(root, '.stikfix-port'), 'utf8'));
     assert.deepEqual(await otherRoots(join(dir, 'default'), [port, 1]), [root]);
     assert.deepEqual(await otherRoots(root, [port, 1]), []);
+  });
+
+  test('uninstall gets the command for every running host, and nothing without one', async () => {
+    const host = await start(program('1.8.0'));
+    const port = Number(readFileSync(join(root, '.stikfix-port'), 'utf8'));
+    assert.deepEqual(await stopCommands([port, 1]), [stopCommand(port, host.pid)]);
+    assert.ok(alive(host));
+    assert.deepEqual(await stopCommands([1]), []);
   });
 
   test('a new host that does not start is reported', { timeout: 60_000 }, async () => {
