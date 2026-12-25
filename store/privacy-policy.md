@@ -63,7 +63,7 @@ The extension requests the following browser permissions:
 |---|---|
 | `activeTab` | Captures a screenshot of the current tab when you drop a note. Access is limited to the tab you are actively using and only while Review Mode is active. |
 | `scripting` | Injects the Review Mode UI (toolbar, pins, notes panel) into the current page on demand. The UI is injected only when you click "Enter Review Mode" — never automatically on page load. |
-| `storage` | Stores your per-origin folder preferences (which project folder maps to which website origin) and your pairing state locally in the browser. No data is synced to any cloud. |
+| `storage` | Stores your per-origin folder preferences (which project folder maps to which website origin) and your pairing state locally in the browser. It also keeps a note you have not sent yet, until you send or discard it, or for 30 days. No data is synced to any cloud. |
 | `tabs` | Detects URL changes in single-page apps so that pins update when you navigate within the same tab. |
 | `nativeMessaging` | Communicates with the stikfix companion host running on your machine via the OS Native Messaging API. This is the only channel through which notes reach disk. |
 | `http://127.0.0.1/*` and `http://localhost/*` | Allows the extension to make HTTP requests to the companion host running on your machine. Required for note writes, reads, and status updates. |
@@ -73,7 +73,7 @@ The extension requests the following browser permissions:
 
 ## Data retention and deletion
 
-Notes and screenshots are stored as plain files on your disk in the folder you chose. You can view, edit, or delete them at any time using any file manager or text editor. Uninstalling the extension or the host does not delete any notes you have previously saved — they remain on disk until you delete them manually. Browser storage (folder preferences, pairing state) is cleared when you uninstall the extension.
+Notes and screenshots are stored as plain files on your disk in the folder you chose. You can view, edit, or delete them at any time using any file manager or text editor. Uninstalling the extension or the host does not delete any notes you have previously saved — they remain on disk until you delete them manually. Browser storage (folder preferences, pairing state, unsent notes) is cleared when you uninstall the extension.
 
 ---
 

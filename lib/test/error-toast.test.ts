@@ -58,24 +58,33 @@ describe('mapSendOutcome — relay-error', () => {
 });
 
 // ---------------------------------------------------------------------------
-// ok outcome — single backslash at runtime (CRITICAL: do NOT normalize to /)
+// ok outcome
 // ---------------------------------------------------------------------------
 
 describe('mapSendOutcome — ok', () => {
-  test('success: wrote notes\\<file> with SINGLE backslash at runtime (D-01a)', () => {
-    const spec = mapSendOutcome({ kind: 'ok', file: '0001-20260603-101010.md' });
-    // TS literal 'wrote notes\\...' == runtime string 'wrote notes\...' (one backslash)
-    assert.strictEqual(spec.message, 'wrote notes\\0001-20260603-101010.md');
-    assert.strictEqual(spec.isError, false);
+  const saved = (file: string, serial = '0002') => mapSendOutcome({ kind: 'ok', file, serial });
+
+  test('says the number and the project, not a path (#56)', () => {
+    assert.deepStrictEqual(saved('/home/me/myapp/notes/0002-20260603-101010.md'), {
+      message: 'Saved as note 0002 in myapp.',
+      isError: false,
+    });
+    assert.equal(saved('C:\\code\\my app\\notes\\0002-20260603-101010.md').message, 'Saved as note 0002 in my app.');
   });
 
-  test('ok isError is false', () => {
-    const spec = mapSendOutcome({ kind: 'ok', file: 'test.md' });
-    assert.strictEqual(spec.isError, false);
+  test('a notes folder with another name, and a bare file name', () => {
+    assert.equal(saved('/home/me/review/0002-x.md').message, 'Saved as note 0002 in review.');
+    assert.equal(saved('0002-x.md').message, 'Saved as note 0002.');
+  });
+
+  test('the first note in a folder also says the next step', () => {
+    const { message } = saved('/home/me/myapp/notes/0001-x.md', '0001');
+    assert.match(message, /^Saved as note 0001 in myapp\. .*read my notes\.$/);
+    assert.ok(message.length < 200, 'the toast cuts longer texts');
   });
 
   test('a failing git sync is shown even though the note was saved', () => {
-    const spec = mapSendOutcome({ kind: 'ok', file: 'test.md', syncError: 'no upstream' });
+    const spec = mapSendOutcome({ kind: 'ok', file: 'test.md', serial: '0002', syncError: 'no upstream' });
     assert.strictEqual(spec.isError, true);
     assert.match(spec.message, /saved on this computer.*no upstream/);
   });

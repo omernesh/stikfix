@@ -19,9 +19,11 @@ import { createInterface } from 'node:readline';
 
 import { registerNativeHost, createLauncherFiles, refreshStartup, registerStartup, unregisterStartup, teardownHost, DEFAULT_GECKO_ID } from '../host/src/bootstrap/register.js';
 import type { TargetBrowser } from '../host/src/bootstrap/register.js';
+import { createRoot, defaultRoot, savedRoot, VERSION } from '../host/src/config.js';
 import { STABLE_EXTENSION_ID, MANIFEST_PUBLIC_KEY } from '../host/src/extension-id.js';
 import { installExtension, removeExtension } from './extension-install.js';
 import { hostDir, installHost, removeHost } from './host-install.js';
+import { describeRestart, otherRoots, restartHost } from './host-restart.js';
 import { installReviewNotesSkill, removeReviewNotesSkill } from './skill-install.js';
 // esbuild inlines this file's text via `--loader:.md=text` (build:host-bin);
 // tsc sees it as `string` through the ambient `*.md` module decl (bin/md-text.d.ts).
@@ -135,19 +137,17 @@ const CONFIG_PATH = join(CONFIG_DIR, 'config.json');
 // init subcommand
 // ---------------------------------------------------------------------------
 
-if (subcommand === 'init') {
+async function init(): Promise<void> {
   const rawRoot = values['root'];
   const rawExtId = values['extension-id'];
   const rawPort = values['port'];
   const rawBrowser = values['browser'];
 
-  // --root is optional: when omitted, default to the current working directory
-  // so `npx stikfix init` "just works" in the project folder you're standing in.
-  const rootArg: string =
-    rawRoot && typeof rawRoot === 'string' ? rawRoot : process.cwd();
-  if (!rawRoot || typeof rawRoot !== 'string') {
-    console.error(`stikfix init: no --root given, using current directory: ${process.cwd()}`);
-  }
+  // --root is optional: stikfix is set up once per user, and every site gets its own
+  // folder on its first note. Without it, keep the folder of the last setup, so that
+  // updating from any directory changes nothing.
+  const givenRoot = typeof rawRoot === 'string' && rawRoot !== '' ? rawRoot : undefined;
+  const rootArg = givenRoot ?? savedRoot(CONFIG_PATH) ?? defaultRoot(process.platform, homedir());
 
   // Resolve target browser (default chrome — covers Chrome + Edge).
   const browser: TargetBrowser = resolveBrowser(rawBrowser);
@@ -172,6 +172,13 @@ if (subcommand === 'init') {
   const root = resolve(rootArg);
   const name = basename(root);
   const notesDir = join(root, 'notes');
+  if (givenRoot === undefined) {
+    const problem = createRoot(root);
+    if (problem) {
+      console.error('stikfix init: ' + problem);
+      process.exit(1);
+    }
+  }
 
   // __dirname is dist/host/ of the package or the checkout.
   const projectRoot = resolve(join(__dirname, '..', '..'));
@@ -258,7 +265,7 @@ if (subcommand === 'init') {
         console.log(
           enabled
             ? '  Startup:      enabled — the host will start on Windows login.'
-            : '  Startup:      not enabled (enable with: npx --yes stikfix@latest init --root <dir> --startup).',
+            : '  Startup:      not enabled (enable with: npx --yes stikfix@latest init --startup).',
         );
       } catch (err) {
         console.warn(
@@ -279,6 +286,25 @@ if (subcommand === 'init') {
     console.log('  Startup:      skipped — startup autoload is Windows-only for now.');
   }
 
+  const extension =
+    isFirefox || fromSource
+      ? { ok: true as const, path: resolve(browserOutputDir) }
+      : installExtension(homedir(), chromeOutputDir);
+
+  // After the extension: it looks for its own update as soon as it sees a newer host.
+  const launcher =
+    process.platform === 'win32'
+      ? launcherResult.written.find((p) => p.endsWith('.bat')) ?? ''
+      : launcherResult.written[0] ?? '';
+  const restart = await restartHost({ root, version: VERSION, hostEntry: hostEntryPath, nodePath: process.execPath, port });
+  const hostLines = describeRestart(restart, VERSION, `"${launcher}"`);
+  const otherLines: string[] = [];
+  for (const other of await otherRoots(root)) {
+    const result = await restartHost({ root: other, version: VERSION, hostEntry: hostEntryPath, nodePath: process.execPath });
+    const start = `"${process.execPath}" "${hostEntryPath}" --root "${other}"`;
+    if (result.kind !== 'current') otherLines.push(...(describeRestart(result, VERSION, start) ?? []).map((line, i) => (i ? line : `${other}: ${line}`)));
+  }
+
   // ---------------------------------------------------------------------------
   // Success output
   // ---------------------------------------------------------------------------
@@ -287,7 +313,7 @@ if (subcommand === 'init') {
   console.log('stikfix: native host registered successfully.');
   console.log('');
   console.log('  Extension ID: ' + extensionId);
-  console.log('  Root:         ' + root);
+  console.log('  Root:         ' + root + (givenRoot === undefined ? '  (choose another with --root <dir>)' : ''));
   console.log('  Notes dir:    ' + notesDir);
   console.log('');
 
@@ -301,9 +327,22 @@ if (subcommand === 'init') {
   console.log('');
   console.log('--- Next steps (no terminal required after these) ---');
   console.log('');
-  console.log('  1. Start the host — double-click the desktop launcher:');
+  if (hostLines) {
+    const [first, ...more] = hostLines;
+    console.log('  1. ' + first);
+    for (const line of more) console.log('     ' + line);
+  } else {
+    console.log('  1. Start the host — double-click the desktop launcher:');
+  }
 
-  if (process.platform === 'win32') {
+  if (otherLines.length > 0) {
+    console.log('     Hosts of other projects:');
+    for (const line of otherLines) console.log('       ' + line);
+  }
+
+  if (hostLines) {
+    // Nothing to start, or the lines above say how.
+  } else if (process.platform === 'win32') {
     // createLauncherFiles resolves the REAL Desktop folder (OneDrive Known
     // Folder Move aware) at shortcut-creation time and reports the ACTUAL
     // .lnk path it wrote in `written` — never assume join(home, 'Desktop', ...).
@@ -326,10 +365,6 @@ if (subcommand === 'init') {
   }
 
   console.log('');
-  const extension =
-    isFirefox || fromSource
-      ? { ok: true as const, path: resolve(browserOutputDir) }
-      : installExtension(homedir(), chromeOutputDir);
   if (!extension.ok) {
     console.error('  [warn] The extension was not copied to ' + extension.path + ': ' + extension.error);
   } else if (!existsSync(join(extension.path, 'manifest.json'))) {
@@ -368,13 +403,17 @@ if (subcommand === 'init') {
   console.log('');
 
   console.log('To keep the host up-to-date:');
-  console.log('  npx --yes stikfix@latest init --root ' + root);
-  console.log('  Then restart the host if it is running.');
+  console.log('  npx --yes stikfix@latest init');
+  console.log('  It also replaces the hosts that are still running.');
+
+}
 
 // ---------------------------------------------------------------------------
 // uninstall subcommand
 // ---------------------------------------------------------------------------
 
+if (subcommand === 'init') {
+  void init();
 } else if (subcommand === 'uninstall') {
   const browser: TargetBrowser = resolveBrowser(values['browser']);
 

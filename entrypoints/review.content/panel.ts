@@ -10,7 +10,8 @@
  */
 
 import './panel.css';
-import { SFX_LIST_ANNOTATIONS } from '../../lib/types.js';
+import { SFX_LIST_ANNOTATIONS, SFX_DELETE_ANNOTATION } from '../../lib/types.js';
+import { isTestNote, TEST_NOTE_TEXT } from '../../lib/test-notes.js';
 import { scrollToPinBySerial } from './pin.js';
 
 // PinDescriptor shape returned by the SW relay
@@ -44,6 +45,7 @@ let _pins: PinDescriptor[] = [];
 // DOM references (set on mount, cleared on teardown)
 let _countEl: HTMLSpanElement | null = null;
 let _listEl: HTMLDivElement | null = null;
+let _testNotesEl: HTMLDivElement | null = null;
 let _searchInput: HTMLInputElement | null = null;
 let _filterBtns: Map<FilterStatus, HTMLButtonElement> = new Map();
 let _scopeToggle: HTMLInputElement | null = null;
@@ -97,6 +99,7 @@ export function mountPanel(
   const closeBtn = document.createElement('button');
   closeBtn.className = 'sfx-panel-close';
   closeBtn.setAttribute('aria-label', 'Close notes panel');
+  closeBtn.title = 'Close the list';
   closeBtn.textContent = '×';
   closeBtn.addEventListener('click', () => togglePanel());
 
@@ -188,7 +191,13 @@ export function mountPanel(
   listEl.setAttribute('role', 'list');
   _listEl = listEl;
 
+  const testNotesEl = document.createElement('div');
+  testNotesEl.className = 'sfx-panel-test-notes';
+  testNotesEl.hidden = true;
+  _testNotesEl = testNotesEl;
+
   panel.appendChild(header);
+  panel.appendChild(testNotesEl);
   panel.appendChild(listEl);
   container.appendChild(panel);
 
@@ -273,6 +282,7 @@ export function togglePanel(): void {
     _open = true;
     _panelEl.style.display = '';
     fetchAndRender();
+    void offerTestNotes();
   }
 }
 
@@ -296,6 +306,7 @@ export function teardownPanel(): void {
   _pins = [];
   _countEl = null;
   _listEl = null;
+  _testNotesEl = null;
   _searchInput = null;
   _filterBtns = new Map();
   _scopeToggle = null;
@@ -345,6 +356,83 @@ function fetchAndRender(): void {
   } catch (e: unknown) {
     _toast?.(`Notes panel: ${e instanceof Error ? e.message : String(e)}`, true);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Notes from the old toolbar button (#55): listed, deleted only when the user says so
+// ---------------------------------------------------------------------------
+
+/** Open test notes on all pages of the project. */
+async function findTestNotes(): Promise<PinDescriptor[]> {
+  const resp = (await chrome.runtime.sendMessage({ type: SFX_LIST_ANNOTATIONS, tabId: _tabId, scope: 'all' })) as
+    | { ok: boolean; pins?: PinDescriptor[]; error?: string }
+    | undefined;
+  if (!resp?.ok) throw new Error(resp?.error ?? 'no answer');
+  return (resp.pins ?? []).filter(isTestNote);
+}
+
+async function offerTestNotes(): Promise<void> {
+  const box = _testNotesEl;
+  if (!box) return;
+  let notes: PinDescriptor[] = [];
+  try {
+    notes = await findTestNotes();
+  } catch {
+    // The list below says what is wrong.
+  }
+  box.replaceChildren();
+  box.hidden = notes.length === 0;
+  if (notes.length === 0) return;
+
+  const count = notes.length === 1 ? '1 test note' : `${notes.length} test notes`;
+  const text = document.createElement('p');
+  text.textContent = `${count} saying "${TEST_NOTE_TEXT}". An old stikfix button saved ${notes.length === 1 ? 'it' : 'them'}, and your agent may try to work on ${notes.length === 1 ? 'it' : 'them'}.`;
+  const list = document.createElement('ul');
+  for (const note of notes) {
+    const item = document.createElement('li');
+    item.textContent = `#${note.serial}  ${note.url}`;
+    list.appendChild(item);
+  }
+  const del = document.createElement('button');
+  del.className = 'sfx-panel-filter-btn';
+  del.textContent = `Delete ${count}…`;
+  del.onclick = () => {
+    const keep = document.createElement('button');
+    keep.className = 'sfx-panel-filter-btn';
+    keep.textContent = 'Keep';
+    keep.onclick = () => void offerTestNotes();
+    del.textContent = `Yes, delete ${count}`;
+    del.after(keep);
+    del.onclick = () => {
+      del.disabled = keep.disabled = true;
+      void deleteTestNotes(notes.map((n) => n.serial));
+    };
+  };
+  box.append(text, list, del);
+}
+
+/** Delete the notes that were listed, as far as they are still test notes. */
+async function deleteTestNotes(serials: string[]): Promise<void> {
+  let deleted = 0;
+  let error = '';
+  try {
+    for (const note of await findTestNotes()) {
+      if (!serials.includes(note.serial)) continue;
+      const resp = (await chrome.runtime.sendMessage({
+        type: SFX_DELETE_ANNOTATION,
+        tabId: _tabId,
+        serial: note.serial,
+      })) as { ok: boolean; error?: string } | undefined;
+      if (resp?.ok) deleted++;
+      else error = resp?.error ?? 'no answer';
+    }
+  } catch (e) {
+    error = e instanceof Error ? e.message : String(e);
+  }
+  if (error) _toast?.(`Not all test notes were deleted: ${error}`, true);
+  else _toast?.(deleted === 1 ? '1 test note deleted' : `${deleted} test notes deleted`, false);
+  if (_open) fetchAndRender();
+  void offerTestNotes();
 }
 
 function filteredPins(): PinDescriptor[] {

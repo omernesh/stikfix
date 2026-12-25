@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createUpdateMonitor, isNewer, SETTLE_MS, WRITING_POLL_MS, type UpdateDeps } from '../update-monitor.js';
+import { createUpdateMonitor, isNewer, HOST_CHECK_MS, SETTLE_MS, WRITING_POLL_MS, type UpdateDeps } from '../update-monitor.js';
 
 function setup(over: Partial<UpdateDeps> = {}) {
   const log: string[] = [];
@@ -11,6 +11,7 @@ function setup(over: Partial<UpdateDeps> = {}) {
     isWriting: async () => false,
     reload: () => log.push('reload'),
     sleep: async (ms) => void log.push(`sleep ${ms}`),
+    now: () => 0,
     ...over,
   });
   return { log, monitor };
@@ -40,6 +41,29 @@ describe('update monitor', () => {
     const { log, monitor } = setup({ versionOnDisk: async () => '1.8.0' });
     await monitor.check();
     assert.deepEqual(log, ['ask', `sleep ${SETTLE_MS}`, 'reload']);
+  });
+
+  test('a newer host triggers a check at once, but not on every answer', async () => {
+    let now = 0;
+    const { log, monitor } = setup({ now: () => now });
+    await monitor.hostSeen('1.8.0');
+    await monitor.hostSeen('1.8.0');
+    assert.deepEqual(log, ['ask']);
+    now = HOST_CHECK_MS;
+    await monitor.hostSeen('1.8.0');
+    assert.deepEqual(log, ['ask', 'ask']);
+  });
+
+  test('a host of the same, an older or an unknown version changes nothing', async () => {
+    const { log, monitor } = setup();
+    for (const version of ['1.7.1', '1.7.0', undefined, 'dev']) await monitor.hostSeen(version);
+    assert.deepEqual(log, []);
+  });
+
+  test('a newer host replaces the extension when its files are newer too', async () => {
+    const { log, monitor } = setup({ versionOnDisk: async () => '1.8.0' });
+    await monitor.hostSeen('1.8.0');
+    assert.ok(log.includes('reload'));
   });
 
   test('older files on disk never cause a reload', async () => {

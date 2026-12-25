@@ -46,7 +46,10 @@ export function connectHelp(state: ConnectState, knownProjects: number): Connect
     return { ...help, message: `"${name}" is running, but could not be paired. ${help.message}`, button: 'Try again', detail: error };
   }
   if (state.connected.length > 0 || knownProjects > 0) return null;
-  return { message: 'No stikfix host is running.', button: 'Start host' };
+  return {
+    message: 'The stikfix host is not running. This small program on your computer saves your notes as files.',
+    button: 'Start host',
+  };
 }
 
 /** After "Start host" failed. */

@@ -26,6 +26,7 @@ import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
 
+import { defaultRoot } from './config.js';
 import { committedFilesAdvice, committedPrivateFiles } from './private-files.js';
 import { nativeManifestPath } from './bootstrap/register.js';
 import { RETIRED_EXTENSION_ID, STABLE_EXTENSION_ID } from './extension-id.js';
@@ -95,14 +96,6 @@ const FORCELIST_REG_KEY_SUFFIX: Record<BrowserId, string> = {
 
 function configPath(home: string): string {
   return join(home, '.config', 'stikfix', 'config.json');
-}
-
-/** Default notes root, mirroring exe-main.ts defaultRoot(). */
-function defaultRoot(plat: NodeJS.Platform, home: string): string {
-  if (plat === 'win32') {
-    return join(home, 'Documents', 'stikfix-notes');
-  }
-  return join(home, 'stikfix-notes');
 }
 
 interface LoadedConfig {

@@ -29,6 +29,7 @@
     "lib/error-toast.ts",
     "lib/payload-size.ts",
     "lib/thumbnail-number.ts",
+    "lib/drafts.ts",
     "lib/test/**/*.ts",
     "entrypoints/review.content/card-state.ts"
   ],

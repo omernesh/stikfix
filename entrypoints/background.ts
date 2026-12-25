@@ -16,7 +16,8 @@
  *  - The relay is the only localhost path; content-script fetch is forbidden.
  */
 
-import { SFX_MSG, SFX_SET_ROUTE, SFX_GET_TAB_ID, SFX_CAPTURE_TAB, SFX_LIST_ANNOTATIONS, SFX_EDIT_ANNOTATION, SFX_DELETE_ANNOTATION, SFX_GET_SCREENSHOT, SFX_LIST_RECENT, SFX_START_HOST } from '../lib/types.js';
+import type { DraftTabs } from '../lib/drafts.js';
+import { SFX_MSG, SFX_SET_ROUTE, SFX_GET_TAB_ID, SFX_DRAFT_TABS, SFX_CAPTURE_TAB, SFX_LIST_ANNOTATIONS, SFX_EDIT_ANNOTATION, SFX_DELETE_ANNOTATION, SFX_GET_SCREENSHOT, SFX_LIST_RECENT, SFX_START_HOST } from '../lib/types.js';
 import type {
   SfxMessage,
   SfxResponse,
@@ -40,6 +41,8 @@ import {
   sfxOriginMap,
   sfxPrefs,
   sfxRecent,
+  sfxKnowsNotes,
+  sfxWelcomed,
   loadStorageState,
   loadGitSync,
 } from '../lib/storage.js';
@@ -50,6 +53,7 @@ import { hostRoot, pickHostForFolder, samePath } from '../lib/host-match.js';
 import { describeErrorResponse, relayFetchWithRepair } from '../lib/relay.js';
 import type { RelayDeps } from '../lib/relay.js';
 import { createUpdateMonitor, isNewer } from '../lib/update-monitor.js';
+import { pruneDrafts, type DraftArea } from '../lib/drafts.js';
 import type { ConnectState } from '../lib/connect-help.js';
 // Explicit import (matches what WXT auto-import injects) so this module also
 // type-checks and runs under the plain-Node lib test pipeline (tsconfig.lib).
@@ -96,6 +100,7 @@ async function saveDiscovered(discovered: HostEntry[]): Promise<HostEntry[]> {
   const [registry, tokens] = await Promise.all([sfxRegistry.getValue(), sfxTokens.getValue()]);
   const named = withRegistryNames(registry, discovered);
   await sfxRegistry.setValue(reconcileRegistry(registry, named, tokens));
+  for (const host of named) updateMonitor.hostSeen(host.version).catch(console.error);
   return named;
 }
 
@@ -529,6 +534,7 @@ async function handleSendAnnotation(
     }
     const { file, serial, syncError } = body as { file?: unknown; serial?: unknown; syncError?: unknown };
     if (typeof file === 'string' && typeof serial === 'string') {
+      sfxKnowsNotes.setValue(true).catch(console.error);
       return { ok: true, file, serial, ...(typeof syncError === 'string' ? { syncError } : {}) };
     }
     return { ok: false, error: 'Malformed host response (missing file/serial)' };
@@ -607,7 +613,7 @@ async function handleListAnnotations(
   tabId: number,
   scope?: 'all',
   includeDone?: boolean
-): Promise<{ ok: true; pins: PinDescriptor[] } | { ok: false; error: string }> {
+): Promise<{ ok: true; pins: PinDescriptor[]; unreadable?: number } | { ok: false; error: string }> {
   const relayed = await relayForTab(
     tabId,
     (tabUrl) =>
@@ -621,8 +627,9 @@ async function handleListAnnotations(
     return relayed;
   }
   try {
-    const body = (await relayed.resp.json()) as { pins: PinDescriptor[] };
-    return { ok: true, pins: Array.isArray(body.pins) ? body.pins : [] };
+    const body = (await relayed.resp.json()) as { pins: PinDescriptor[]; version?: string; unreadable?: number };
+    updateMonitor.hostSeen(body.version).catch(console.error);
+    return { ok: true, pins: Array.isArray(body.pins) ? body.pins : [], unreadable: body.unreadable };
   } catch {
     return { ok: false, error: 'Host returned non-JSON on 200' };
   }
@@ -631,14 +638,18 @@ async function handleListAnnotations(
 async function handleEditAnnotation(
   tabId: number,
   serial: string,
-  comment: string
-): Promise<{ ok: true } | { ok: false; error: string }> {
+  comment: string,
+  base?: string
+): Promise<{ ok: true } | { ok: false; error?: string; changedTo?: string }> {
   const relayed = await relayForTab(tabId, `/annotation/${encodeURIComponent(serial)}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ comment }),
+    body: JSON.stringify({ comment, base }),
   });
-  return relayed.ok ? { ok: true } : relayed;
+  if (!relayed.ok) return relayed;
+  // Not saved because the note was changed elsewhere: pass its text on.
+  const reply = (await relayed.resp.json().catch(() => null)) as { changedTo?: unknown } | null;
+  return typeof reply?.changedTo === 'string' ? { ok: false, changedTo: reply.changedTo } : { ok: true };
 }
 
 async function handleDeleteAnnotation(
@@ -798,6 +809,7 @@ function fetchTokenViaNative(
           withRegistryNames(registry, [{ name: r.name, port, notesDir, origins: [], token, root: knownRoot }])[0].name;
         tokens[name] = token;
         registry[name] = {
+          ...liveHost, // keep the versions it reported
           name,
           port,
           notesDir,
@@ -1193,7 +1205,20 @@ interface MsgSetRoute {
  * Synchronous response (no `return true` needed — no async work).
  */
 interface MsgGetTabId {
-  type: typeof SFX_GET_TAB_ID;
+  type: typeof SFX_GET_TAB_ID | typeof SFX_DRAFT_TABS;
+}
+
+/** The query is left out: an app may have moved on from ?id=1 to ?id=2 in that tab. */
+async function handleDraftTabs(asking: chrome.tabs.Tab | undefined): Promise<DraftTabs> {
+  const pageOf = (url: string | undefined) => (url ? new URL(url).origin + new URL(url).pathname : null);
+  const page = pageOf(asking?.url);
+  const { reviewMode } = await sfxPrefs.getValue();
+  const others = Object.keys(reviewMode).map(Number).filter((id) => reviewMode[id] && id !== asking?.id);
+  const tabs = await Promise.all(others.map((id) => chrome.tabs.get(id).catch(() => null)));
+  return {
+    tabId: asking?.id,
+    busy: tabs.flatMap((tab) => (tab?.id !== undefined && page !== null && pageOf(tab.url) === page ? [tab.id] : [])),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -1217,6 +1242,11 @@ chrome.runtime.onMessage.addListener(
         // Synchronous — sender.tab.id is immediately available
         sendResponse({ tabId: sender.tab?.id ?? null });
         return; // no async, no `return true`
+      case SFX_DRAFT_TABS:
+        handleDraftTabs(sender.tab)
+          .then(sendResponse)
+          .catch(() => sendResponse({ tabId: sender.tab?.id, busy: [] }));
+        return true;
       case SFX_MSG.REFRESH_HOSTS:
         handleRefreshHosts()
           .then(sendResponse)
@@ -1351,7 +1381,7 @@ chrome.runtime.onMessage.addListener(
           sendResponse({ ok: false, error: 'forbidden' });
           return true;
         }
-        handleEditAnnotation(editMsg.tabId, editMsg.serial, editMsg.comment)
+        handleEditAnnotation(editMsg.tabId, editMsg.serial, editMsg.comment, editMsg.base)
           .then(sendResponse)
           .catch((err: unknown) =>
             sendResponse({ ok: false, error: String(err) })
@@ -1443,11 +1473,23 @@ chrome.runtime.onMessage.addListener(
 chrome.runtime.onStartup.addListener(() => {
   autoConnectDiscovered().catch(console.error);
   updateMonitor.check().catch(console.error);
+  pruneDrafts(chrome.storage.local as DraftArea, Date.now()).catch(console.error);
 });
+
+/** Browsers can report the same installation again, so the page is opened once per profile. */
+async function welcome(): Promise<void> {
+  if (await sfxWelcomed.getValue()) return;
+  await sfxWelcomed.setValue(true);
+  await chrome.tabs.create({ url: chrome.runtime.getURL('welcome.html') });
+}
 
 chrome.runtime.onInstalled.addListener(({ reason }) => {
   autoConnectDiscovered().catch(console.error);
-  if (reason === 'update') reviveReviewTabs().catch(console.error);
+  if (reason === 'install') welcome().catch(console.error);
+  if (reason === 'update') {
+    // Whoever updates knows stikfix, so no first-time hint.
+    sfxKnowsNotes.setValue(true).then(reviveReviewTabs).catch(console.error);
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -1468,6 +1510,7 @@ const updateMonitor = createUpdateMonitor({
   isWriting: async () => (await probeReviewTabs()).some((tab) => tab.ui === 'writing'),
   reload: () => chrome.runtime.reload(),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  now: () => Date.now(),
 });
 
 /** Injected into the page: is the review UI there, and is a note or capture open in it? */
@@ -1514,14 +1557,21 @@ async function reviveReviewTabs(): Promise<void> {
   }
 }
 
-/** For the popup: the newest version a host has heard of, if it is newer than this one. */
-async function handleGetUpdate(): Promise<{ ok: true; newer: string | null }> {
+/**
+ * For the popup: the newest version a host has heard of, and the newest host itself,
+ * each only if it is newer than this extension.
+ */
+async function handleGetUpdate(): Promise<{ ok: true; newer: string | null; newerHost: string | null }> {
   updateMonitor.check().catch(console.error);
   const version = chrome.runtime.getManifest().version;
-  const newer = Object.values(await sfxRegistry.getValue())
-    .map((host) => host.latestVersion)
-    .reduce<string | null>((best, v) => (v && isNewer(v, best ?? version) ? v : best), null);
-  return { ok: true, newer };
+  const hosts = Object.values(await sfxRegistry.getValue());
+  const newest = (versions: (string | undefined)[]) =>
+    versions.reduce<string | null>((best, v) => (v && isNewer(v, best ?? version) ? v : best), null);
+  return {
+    ok: true,
+    newer: newest(hosts.map((host) => host.latestVersion)),
+    newerHost: newest(hosts.map((host) => host.version)),
+  };
 }
 
 chrome.runtime.onUpdateAvailable.addListener(() => {
@@ -1559,15 +1609,14 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
     // the old page's notes. Tell it to re-scope to the new URL. Best-effort:
     // during a hard navigation the old CS may already be gone (sendMessage
     // rejects) and the 'complete' branch below re-injects a fresh one.
-    if (changeInfo.url) {
-      chrome.tabs
-        .sendMessage(tabId, { type: SFX_MSG.URL_CHANGED, tabId })
-        .catch(() => {
-          // No live receiver (CS not injected yet / mid-navigation) — ignore.
-        });
-    }
+    // The message also shows whether the review tools are still running there.
+    const alive = await chrome.tabs
+      .sendMessage(tabId, { type: SFX_MSG.URL_CHANGED, tabId })
+      .then(() => true, () => false);
 
-    if (changeInfo.status === 'complete') {
+    // An in-page URL change ends with 'complete' too. Injecting again would replace the
+    // running tools and close the note that is being written.
+    if (changeInfo.status === 'complete' && !alive) {
       try {
         await chrome.scripting.executeScript({
           target: { tabId },

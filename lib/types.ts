@@ -26,6 +26,8 @@ export interface HostEntry {
   token: string | null;
   /** Absolute project root from /status; absent on entries saved by older versions. */
   root?: string;
+  /** The host's own version. */
+  version?: string;
   /** Newest published stikfix version the host knows of. */
   latestVersion?: string;
   /**
@@ -113,6 +115,8 @@ export type SfxMsgType = (typeof SFX_MSG)[keyof typeof SFX_MSG];
  */
 export const SFX_SET_ROUTE = 'SFX_SET_ROUTE' as const;
 export const SFX_GET_TAB_ID = 'SFX_GET_TAB_ID' as const;
+/** Which tab is this, and which other tabs are in Review Mode on the same page? */
+export const SFX_DRAFT_TABS = 'SFX_DRAFT_TABS' as const;
 // Add alongside SFX_SET_ROUTE, SFX_GET_TAB_ID (side-effect-free — see invariant A comment above)
 export const SFX_CAPTURE_TAB = 'SFX_CAPTURE_TAB' as const;
 
@@ -151,6 +155,8 @@ export interface MsgEditAnnotation {
   tabId: number;
   serial: string;
   comment: string;
+  /** The note's text when the edit began. */
+  base?: string;
 }
 
 export interface MsgDeleteAnnotation {

@@ -13,9 +13,15 @@ import './styles.css'; // MUST be top-level for cssInjectionMode:'ui' to pick it
 
 import { mountChip, teardownChip, getTabId, refreshChipRoute } from './chip.js';
 import { mountFab } from './fab.js';
+import { mountHint, removeHint } from './hint.js';
 import { openCard, closeCard, openElementCard } from './card.js';
+import { isCardActive } from './card-state.js';
+import { loadDraft } from './draft-area.js';
+import { draftPlace } from '../../lib/drafts.js';
+import type { Draft } from '../../lib/drafts.js';
 import { showToast } from './toast.js';
 import { SFX_MSG } from '../../lib/types.js';
+import type { ElementContext } from '../../lib/types.js';
 import { captureElementContext } from '../../lib/element-context.js';
 import { exitPickMode } from './picker.js';
 import { mountPins, teardownPins } from './pin.js';
@@ -83,10 +89,12 @@ export default defineContentScript({
         // chip.ts will call onPickerClick(el) when the user clicks a page element
         // in pick mode. The handler is a safe no-op when resolvedTabId is still null
         // (matches the existing FAB skip behavior when tabId rejects).
-        mountChip(container, () => ui.remove(), (el: Element, reArm: () => void) => {
+        const pageDraft = () => loadDraft(draftPlace(window.location.href));
+
+        const openElement = (elementCtx: ElementContext, reArm: () => void, draft?: Draft) => {
           if (resolvedTabId === null) return;
           openElementCard(
-            container, resolvedTabId, captureElementContext(el),
+            container, resolvedTabId, elementCtx,
             () => { /* element card has no FAB to collapse */ },
             toast,
             // onSent: re-arm pick mode AND re-fetch pins after a successful Send
@@ -109,8 +117,15 @@ export default defineContentScript({
             // pick mode is never double-armed for a single card close.
             () => {
               reArm();
-            }
+            },
+            draft
           );
+        };
+
+        mountChip(container, () => ui.remove(), (el: Element, reArm: () => void) => {
+          const elementCtx = captureElementContext(el);
+          // An unsent note moves to the element that was picked now.
+          void pageDraft().then((draft) => openElement(elementCtx, reArm, draft ?? undefined));
         }, () => togglePanel());
 
         // Resolve tabId once from chip's canonical getTabId (not duplicated here)
@@ -123,7 +138,7 @@ export default defineContentScript({
             // WR-01: wire aria-expanded on the FAB element returned by mountFab.
             // 'false' at construction (set in fab.ts); flip to 'true' when the
             // card opens, back to 'false' when it dismisses.
-            const fab = mountFab(container, () => {
+            const openFree = (draft?: Draft) => {
               fab.setAttribute('aria-expanded', 'true');
               openCard(
                 container,
@@ -147,14 +162,49 @@ export default defineContentScript({
                   refreshChipRoute(container);
                   // Phase C: sync notes panel after Send
                   refreshPanel();
-                }
+                },
+                draft
               );
+            };
+
+            /** Open the card with the draft of this page. An element note needs its element. */
+            const resume = async (draft: Draft) => {
+              if (!draft.element) return openFree(draft);
+              const { selector } = draft.element;
+              const find = () => {
+                try {
+                  return document.querySelector(selector);
+                } catch {
+                  return null;
+                }
+              };
+              // Apps may still be drawing the page.
+              for (let i = 0; i < 10 && !find(); i++) await new Promise((r) => setTimeout(r, 200));
+              if (!container.isConnected || isCardActive()) return;
+              const el = find();
+              el?.scrollIntoView({ block: 'nearest' });
+              // Without the element there is nothing to highlight in the screenshot.
+              openElement(el ? captureElementContext(el) : { ...draft.element, rect: undefined }, () => {}, draft);
+            };
+
+            const fab = mountFab(container, () => {
+              if (isCardActive()) return openFree();
+              void pageDraft().then((draft) => (draft ? resume(draft) : openFree()));
+            });
+
+            // A reload, a link or a restart of the review tools must not cost a written note.
+            void pageDraft().then(async (draft) => {
+              if (!draft || isCardActive()) return;
+              await resume(draft);
+              if (isCardActive()) toast('Your unsent note is back.', false);
             });
 
             // Phase 6: mount pins after tabId resolves (PIN-01)
             mountPins(container, tabId, toast).catch(
               (err: unknown) => toast(`Could not load pins — ${String(err)}`, true)
             );
+
+            mountHint(container).catch(console.error);
 
             // Phase C: mount notes panel (hidden by default; tabId now resolved)
             mountPanel(container, tabId, toast);
@@ -218,6 +268,7 @@ export default defineContentScript({
           teardownPins();
           // Phase C: tear down notes panel
           teardownPanel();
+          removeHint();
         }
       },
     }).catch((err: unknown) => {
