@@ -264,7 +264,7 @@ npm run check        # full gate: tsc, clean-room check, host smoke test, all te
 Useful scripts:
 
 - `npm run dev` — WXT dev server with HMR for the extension.
-- `npm run host -- --root /path/to/project --origin http://localhost:3000` — start the host directly from a terminal (the Desktop launcher is the easy path; this is the manual one). On Windows PowerShell, use the equals form (`--root=C:\path`) or set `STIKFIX_ROOT` / `STIKFIX_ORIGINS` env vars, since npm 11.x swallows unknown `--flags`.
+- `npm run host -- --root /path/to/project --origin http://localhost:3000` — start the host directly from a terminal (the Desktop launcher is the easy path; this is the manual one). Run it on the system that has your browser: a host inside WSL cannot pair with a browser on Windows. On Windows PowerShell, use the equals form (`--root=C:\path`) or set `STIKFIX_ROOT` / `STIKFIX_ORIGINS` env vars, since npm 11.x swallows unknown `--flags`.
 
 **Removing stikfix:**
 
@@ -272,7 +272,7 @@ Useful scripts:
 npx --yes stikfix@latest uninstall
 ```
 
-If a host is still running, the command says how to stop it. This removes the native-messaging manifest, the launcher, autostart, the local config, the review-notes skill, the installed host and the `stikfix-extension` folder. Then remove stikfix on the extensions page of your browser. Your notes stay. A launcher on a Desktop that OneDrive manages may be left over.
+If a host is still running, the command says how to stop it. Stop it: a host that keeps running makes its small folder for port and token in your home folder again. This removes the native-messaging manifest, the launcher, autostart, the local config, the review-notes skill, the installed host and the `stikfix-extension` folder. Then remove stikfix on the extensions page of your browser. Your notes stay. A launcher on a Desktop that OneDrive manages may be left over.
 
 ### Architecture (one-liner)
 

@@ -13,6 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A note that arrived in the first seconds of Review Mode was not shown until the next change.
+
+## [1.10.2] - 2026-12-25
+
+### Updating
+- As with 1.10.0: click the update in the tray icon, or run `npx --yes stikfix@latest init`. Your notes, folders and settings stay as they are.
+- If 1.10.1 does not start because OneDrive is not running, there is no tray icon. Then download the setup file from the releases page and run it. You don't have to uninstall first.
+
+### Fixed
 - **The host starts when OneDrive is not running.** With the project or notes folder in OneDrive or another cloud drive, it stopped with "Cannot read … .stikfix-port". stikfix now keeps its own files (port, access token, list of sent notes) in your home folder instead of in the project folder. Your browser stays connected. Notes that are only in the cloud can be read again once OneDrive runs; new notes are saved either way.
 - `.stikfix-port`, `.stikfix-token` and `.stikfix-sent` in a project folder are no longer used. You can delete them once every computer that shares the folder has this version.
 - Uninstalling on Windows left the script of the tray icon behind, and everywhere a few empty folders. They are removed now.
