@@ -18,6 +18,7 @@ import { resolve, join, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { isInsideDir } from '../security.js';
+import { stateHome, statePath } from '../state-files.js';
 import { trayScriptPath } from '../tray.js';
 
 // The native host name — must match the manifest JSON `name` field and the
@@ -419,6 +420,8 @@ export function buildLauncherVbs(opts: {
   hostEntry: string;
   hostExe?: string;
   root: string;
+  /** The port file that the host writes. */
+  portFile: string;
   port?: number;
 }): string {
   // VBS string-literal escaping: a literal " is doubled ("").
@@ -444,12 +447,13 @@ export function buildLauncherVbs(opts: {
   return [
     'Option Explicit',
     'On Error Resume Next',
-    'Dim sh, fso, hostEntry, hostExe, root, statusRoot, port, atStartup, launchError, i',
+    'Dim sh, fso, hostEntry, hostExe, root, portFile, statusRoot, port, atStartup, launchError, i',
     'Set sh = CreateObject("WScript.Shell")',
     'Set fso = CreateObject("Scripting.FileSystemObject")',
     `hostEntry = "${vq(opts.hostEntry)}"`,
     `hostExe = "${vq(opts.hostExe ?? '')}"`,
     `root = "${vq(opts.root)}"`,
+    `portFile = "${vq(opts.portFile)}"`,
     `statusRoot = "${vq(statusRoot)}"`,
     'port = ""',
     'launchError = ""',
@@ -491,32 +495,11 @@ export function buildLauncherVbs(opts: {
     '  End If',
     'End If',
     '',
-    "' Why the host could not start in this folder yet, or an empty string. A cloud folder",
-    "' is there before its files can be read, and the host has to read these two.",
+    "' Why the host could not start in this folder yet, or an empty string. Its files are not looked",
+    "' at: in a cloud folder they can be unreadable, and the host does not need them to start.",
     'Function RootProblem()',
-    '  On Error Resume Next',
-    '  Dim name, path, f, text',
     '  RootProblem = ""',
-    '  If Not fso.FolderExists(root) Then',
-    '    RootProblem = "The project folder is not available: " & root',
-    '    Exit Function',
-    '  End If',
-    '  For Each name In Array(".stikfix-port", ".stikfix-token")',
-    '    path = fso.BuildPath(root, name)',
-    '    If fso.FileExists(path) Then',
-    '      Err.Clear',
-    '      Set f = fso.OpenTextFile(path, 1)',
-    '      If Err.Number = 0 Then',
-    '        If Not f.AtEndOfStream Then text = f.ReadAll',
-    '        f.Close',
-    '      End If',
-    '      If Err.Number <> 0 Then',
-    '        RootProblem = "Cannot read " & path & ": " & Err.Description & " If the folder is in OneDrive or another cloud drive, check that it is running."',
-    '        Err.Clear',
-    '        Exit Function',
-    '      End If',
-    '    End If',
-    '  Next',
+    '  If Not fso.FolderExists(root) Then RootProblem = "The project folder is not available: " & root',
     'End Function',
     '',
     "' Port of the host answering for this project, or an empty string",
@@ -525,7 +508,7 @@ export function buildLauncherVbs(opts: {
     '  Dim f, p, http, body',
     '  RunningPort = ""',
     '  p = ""',
-    '  Set f = fso.OpenTextFile(fso.BuildPath(root, ".stikfix-port"), 1)',
+    '  Set f = fso.OpenTextFile(portFile, 1)',
     '  If Err.Number = 0 Then',
     '    p = Trim(f.ReadAll)',
     '    f.Close',
@@ -618,7 +601,7 @@ export function createLauncherFiles(opts: LauncherOptions): LauncherResult {
     // Hidden launcher. UTF-16LE with a BOM: Windows Script Host reads anything
     // else in the system code page, which breaks paths with e.g. Hebrew letters.
     const vbsPath = join(launcherDir(plat, home), LAUNCHER_VBS_FILENAME);
-    const vbs = buildLauncherVbs({ hostEntry, hostExe: opts.hostExe, root: rootArg, port: opts.port });
+    const vbs = buildLauncherVbs({ hostEntry, hostExe: opts.hostExe, root: rootArg, portFile: statePath(rootArg, 'port', home, plat), port: opts.port });
     writeFileSync(vbsPath, '\uFEFF' + vbs, { encoding: 'utf16le' });
     written.push(vbsPath);
 
@@ -1037,7 +1020,7 @@ interface ArtifactList {
  * paths includes:
  *   - native-messaging manifest JSON
  *   - stikfix config file (~/.config/stikfix/config.json)
- *   - <root>/.stikfix-port (written by HTTP host on startup)
+ *   - the folder with the port and token files (written by the HTTP host)
  *   - launcher batch/command/sh file
  *   - Desktop shortcut (.lnk on win32) or .desktop entry (linux)
  *
@@ -1048,7 +1031,6 @@ interface ArtifactList {
 export function enumerateArtifacts(opts: ArtifactOptions = {}): ArtifactList {
   const plat = opts.plat ?? process.platform;
   const home = opts.home ?? homedir();
-  const root = opts.root;
   const browser = opts.browser ?? 'chrome';
 
   const paths: string[] = [
@@ -1059,13 +1041,8 @@ export function enumerateArtifacts(opts: ArtifactOptions = {}): ArtifactList {
   const edgePath = browser === 'chrome' ? edgeManifestPath(plat, home) : null;
   if (edgePath) paths.push(edgePath);
 
-  // .stikfix-port is written by the HTTP host alongside .stikfix-token
-  if (root) {
-    paths.push(join(root, '.stikfix-port'));
-  } else {
-    // Include a generic indicator when root is unknown
-    paths.push('.stikfix-port');
-  }
+  // port and token of every project folder (state-files.ts)
+  paths.push(stateHome(home, plat));
 
   // Launcher files created by createLauncherFiles
   const lPaths = getLauncherPaths(plat, home);
@@ -1153,6 +1130,12 @@ export function teardownHost(opts: TeardownOptions = {}): TeardownResult {
     result.configRemoved = true;
   } catch {
     result.configRemoved = false;
+  }
+
+  try {
+    rmSync(stateHome(home, plat), { recursive: true, force: true });
+  } catch {
+    /* the folder then stays, like the ones below */
   }
 
   for (const dir of [launcherDir(plat, home), dirname(result.configPath)]) {

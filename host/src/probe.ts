@@ -9,7 +9,8 @@
 
 import * as http from 'node:http';
 import { resolve as resolvePath } from 'node:path';
-import { BIND_HOST } from './bind.js';
+import { BIND_HOST, PORT_RANGE_END, PORT_RANGE_START } from './bind.js';
+import { knownPorts } from './state-files.js';
 
 export interface RunningHost {
   port: number;
@@ -84,4 +85,16 @@ export function probePort(port: number): Promise<(RunningHost & { root: string }
 
     req.end();
   });
+}
+
+/** The host that is running for this folder, on the port it wrote down or on any of ours. */
+export async function findRunningHost(root: string): Promise<RunningHost | null> {
+  for (const port of knownPorts(root)) {
+    const host = await probeExistingHost(root, port);
+    if (host) return host;
+  }
+  // The file can be gone or unreadable while that host is still running.
+  const ports = Array.from({ length: PORT_RANGE_END - PORT_RANGE_START + 1 }, (_, i) => PORT_RANGE_START + i);
+  const hosts = await Promise.all(ports.map((port) => probeExistingHost(root, port)));
+  return hosts.find((host) => host !== null) ?? null;
 }

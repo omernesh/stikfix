@@ -38,6 +38,7 @@ import {
   nativeWrapperPath,
   teardownHost,
 } from '../src/bootstrap/register.js';
+import { stateHome } from '../src/state-files.js';
 import { trayScriptPath } from '../src/tray.js';
 import { buildPickerArgs } from '../src/folder-picker.js';
 import { deriveExtensionId, STABLE_EXTENSION_ID, MANIFEST_PUBLIC_KEY } from '../src/extension-id.js';
@@ -502,13 +503,13 @@ describe('enumerateArtifacts — uninstall completeness (ONB-05)', () => {
     );
   });
 
-  test('includes .stikfix-port in all platforms', () => {
+  test('includes the folder with port and token in all platforms', () => {
     for (const plat of ['darwin', 'linux', 'win32'] as NodeJS.Platform[]) {
       const artifacts = enumerateArtifacts({ plat, home: '/home/u', root: '/proj' });
       const paths = artifacts.paths ?? [];
       assert.ok(
-        paths.some((p: string) => p.includes('.stikfix-port')),
-        `Missing .stikfix-port in artifacts for ${plat}: ${JSON.stringify(paths)}`
+        paths.some((p: string) => p === stateHome('/home/u', plat)),
+        `Missing port and token folder in artifacts for ${plat}: ${JSON.stringify(paths)}`
       );
     }
   });
@@ -981,7 +982,7 @@ describe('buildPickerArgs — shell-safe arg arrays', () => {
 
 describe('Windows launcher script', () => {
   const exe = 'C:\\Program Files\\Stikfix\\stikfix-host.exe';
-  const vbs = buildLauncherVbs({ hostEntry: exe, hostExe: exe, root: 'D:\\פתקים', port: 39250 });
+  const vbs = buildLauncherVbs({ hostEntry: exe, hostExe: exe, root: 'D:\\פתקים', portFile: 'C:\\state\\port', port: 39250 });
   const lines = vbs.split('\r\n');
 
   test('runs the exe directly and quoted, never through cmd (v1.6.1)', () => {
@@ -1014,7 +1015,7 @@ describe('Windows launcher script', () => {
   });
 
   test('node install keeps the cmd wrapper', () => {
-    const node = buildLauncherVbs({ hostEntry: 'C:\\s\\index.js', root: 'C:\\p' });
+    const node = buildLauncherVbs({ hostEntry: 'C:\\s\\index.js', root: 'C:\\p', portFile: 'C:\\s\\port' });
     assert.ok(node.includes('sh.Run "cmd /c node """ & hostEntry & """ --root """ & root & """", 0, False'));
   });
 

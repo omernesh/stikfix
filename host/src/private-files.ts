@@ -1,6 +1,8 @@
 /**
  * Keep the host's own files out of the user's git repository.
  *
+ * They are no longer in the project folder (see state-files.ts), but older versions, maybe on a
+ * teammate's computer, still put them there.
  * `.stikfix-token` is a secret and `.stikfix-port` is per computer. Committed,
  * they hand the token to everyone with the repo, and each `git pull` overwrites
  * them with another computer's values, which breaks pairing.
@@ -12,10 +14,10 @@
 
 import { appendFile, mkdir, readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
-import { SENT_FILE } from './sent-notes.js';
 import { runGit, type ExecFileFn } from './git-sync.js';
+import { statePath } from './state-files.js';
 
-export const PRIVATE_FILES = ['.stikfix-token', '.stikfix-port', SENT_FILE] as const;
+export const PRIVATE_FILES = ['.stikfix-token', '.stikfix-port', '.stikfix-sent'] as const;
 
 /** Private files git tracks in `root`; empty when none, or when not a git repo. */
 export async function committedPrivateFiles(root: string, git: ExecFileFn = runGit): Promise<string[]> {
@@ -47,12 +49,12 @@ export async function excludePrivateFiles(root: string, git: ExecFileFn = runGit
 }
 
 /** What the owner should do about committed private files. */
-export function committedFilesAdvice(files: readonly string[]): string {
+export function committedFilesAdvice(files: readonly string[], root: string): string {
   return (
     `${files.join(' and ')} ${files.length > 1 ? 'are' : 'is'} committed to this project's git repo. ` +
     `Run "git rm --cached ${files.join(' ')}" and commit.` +
     (files.includes('.stikfix-token')
-      ? ' Then delete .stikfix-token and restart the host: the old token stays readable in git history.'
+      ? ` Then delete .stikfix-token and ${statePath(root, 'token')} and restart the host: the old token stays readable in git history.`
       : '')
   );
 }
@@ -64,7 +66,7 @@ export async function protectPrivateFiles(root: string): Promise<void> {
   try {
     await excludePrivateFiles(root);
     committed = await committedPrivateFiles(root);
-    if (committed.length > 0) console.error(`stikfix-host: WARNING: ${committedFilesAdvice(committed)}`);
+    if (committed.length > 0) console.error(`stikfix-host: WARNING: ${committedFilesAdvice(committed, root)}`);
   } catch (e: unknown) {
     console.error(`stikfix-host: could not update .git/info/exclude: ${String(e)}`);
   }
@@ -73,5 +75,5 @@ export async function protectPrivateFiles(root: string): Promise<void> {
 /** Warning for GET /status. Asks git again only while there is something to clear. */
 export async function privateFilesWarning(root: string): Promise<string | null> {
   if (committed.length > 0) committed = await committedPrivateFiles(root);
-  return committed.length > 0 ? committedFilesAdvice(committed) : null;
+  return committed.length > 0 ? committedFilesAdvice(committed, root) : null;
 }

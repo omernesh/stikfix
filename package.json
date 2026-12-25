@@ -50,7 +50,7 @@
     "build:firefox": "wxt build -b firefox && tsc -p tsconfig.host.json && npm run build:host-bin",
     "host": "node dist/host/src/index.js",
     "test:lib": "tsc -p tsconfig.lib.json && node --test \"dist/lib/lib/test/**/*.test.js\"",
-    "test": "tsc -p tsconfig.host.json && node --test \"dist/host/test/**/*.test.js\"",
+    "test": "tsc -p tsconfig.host.json && node --import ./scripts/test-home.mjs --test \"dist/host/test/**/*.test.js\"",
     "check": "tsc --noEmit && tsc -p tsconfig.host.json && node scripts/clean-room-check.mjs && node scripts/host-smoke-test.mjs && npm run test:lib && npm test",
     "prepack": "npm run build && node scripts/check-package.mjs",
     "pack:crx": "node scripts/pack-crx.mjs",

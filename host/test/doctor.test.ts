@@ -20,6 +20,7 @@ import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseRegDefaultOutput, parseRegValues, collectDoctorResult, describeForcelist } from '../src/doctor.js';
+import { stateDir, statePath } from '../src/state-files.js';
 import { RETIRED_EXTENSION_ID, STABLE_EXTENSION_ID } from '../src/extension-id.js';
 
 describe('parseRegDefaultOutput', () => {
@@ -154,7 +155,7 @@ describe('collectDoctorResult — isolated tmp home/root', () => {
     });
   });
 
-  test('host-running warns (not fails, does not hang) when no .stikfix-port file exists', async () => {
+  test('host-running warns (not fails, does not hang) when no port file exists', async () => {
     const result = await collectDoctorResult({ home: tmpHome, rootOverride: tmpRoot });
     const hostCheck = result.checks.find((c) => c.id === 'host-running');
     assert.ok(hostCheck);
@@ -170,8 +171,9 @@ describe('collectDoctorResult — isolated tmp home/root', () => {
   });
 
   test('token-port-files passes once both files are created', async () => {
-    writeFileSync(join(tmpRoot, '.stikfix-port'), '39240', 'utf8');
-    writeFileSync(join(tmpRoot, '.stikfix-token'), 'test-token', 'utf8');
+    mkdirSync(stateDir(tmpRoot, tmpHome), { recursive: true });
+    writeFileSync(statePath(tmpRoot, 'port', tmpHome), '39240', 'utf8');
+    writeFileSync(statePath(tmpRoot, 'token', tmpHome), 'test-token', 'utf8');
     const result = await collectDoctorResult({ home: tmpHome, rootOverride: tmpRoot });
     const tokenCheck = result.checks.find((c) => c.id === 'token-port-files');
     assert.ok(tokenCheck);
