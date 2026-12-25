@@ -19,10 +19,13 @@ export interface UpdateDeps {
   isWriting(): Promise<boolean>;
   reload(): void;
   sleep(ms: number): Promise<void>;
+  now(): number;
 }
 
 /** Below the 30 s after which an idle service worker stops, and the browser installs the update. */
 export const WRITING_POLL_MS = 10_000;
+/** How often a host that is newer than the extension triggers another check. */
+export const HOST_CHECK_MS = 60_000;
 /** New files may still be being copied when the new manifest.json is already there. */
 export const SETTLE_MS = 5_000;
 
@@ -40,6 +43,7 @@ export function isNewer(candidate: string | null | undefined, current: string): 
 
 export function createUpdateMonitor(deps: UpdateDeps) {
   let applying: Promise<void> | null = null;
+  let lastHostCheck = -Infinity;
 
   async function waitAndReload(): Promise<void> {
     while (await deps.isWriting()) await deps.sleep(WRITING_POLL_MS);
@@ -70,5 +74,16 @@ export function createUpdateMonitor(deps: UpdateDeps) {
     if (await newerOnDisk()) await apply();
   }
 
-  return { check, apply };
+  /**
+   * Every answer of a host carries its version. A newer host means that stikfix was just
+   * updated, so do not wait for the hourly check. Pages ask the host every few seconds.
+   */
+  async function hostSeen(version: string | null | undefined): Promise<void> {
+    if (!isNewer(version, deps.currentVersion())) return;
+    if (deps.now() - lastHostCheck < HOST_CHECK_MS) return;
+    lastHostCheck = deps.now();
+    await check();
+  }
+
+  return { check, apply, hostSeen };
 }

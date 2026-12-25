@@ -57,6 +57,12 @@ export const sfxRecent = storage.defineItem<RecentProject[]>('local:sfxRecent', 
   fallback: [],
 });
 
+/** A note was saved in this browser, or the first-time hint on the page was closed. */
+export const sfxKnowsNotes = storage.defineItem<boolean>('local:sfxKnowsNotes', { fallback: false });
+
+/** The page after installing has been opened. */
+export const sfxWelcomed = storage.defineItem<boolean>('local:sfxWelcomed', { fallback: false });
+
 // ---------------------------------------------------------------------------
 // Convenience loader
 // ---------------------------------------------------------------------------

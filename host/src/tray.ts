@@ -130,11 +130,11 @@ $miUpdate.Text = 'Update Stikfix'
 $miUpdate.Add_Click({
   # Set up with npx: the installer would put a second copy next to this one.
   if (-not $Installed) {
-    $command = 'npx --yes stikfix@latest init --root "' + $Root + '"'
+    $command = 'npx --yes stikfix@latest init'
     $copied = ''
     try { [System.Windows.Forms.Clipboard]::SetText($command); $copied = ' (it is already copied)' } catch { }
     $text = "To update, run this in a terminal$($copied):" + [Environment]::NewLine + [Environment]::NewLine + $command +
-      [Environment]::NewLine + [Environment]::NewLine + 'Then choose "Stop host" in this menu and start stikfix again.'
+      [Environment]::NewLine + [Environment]::NewLine + 'It also restarts the hosts that are running.'
     [void][System.Windows.Forms.MessageBox]::Show($text, 'Update Stikfix')
     return
   }

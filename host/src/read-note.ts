@@ -10,11 +10,12 @@
  * Throws {statusCode:403} when resolved path fails isInsideDir guard.
  */
 
-import { readFileSync, readdirSync } from 'node:fs';
-import { readFile, writeFile, rm, readdir } from 'node:fs/promises';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFile, rm, readdir } from 'node:fs/promises';
 import { join, basename } from 'node:path';
 import { parse as yamlParse, stringify as yamlStringify } from 'yaml';
 import { isInsideDir } from './security.js';
+import { replaceFile } from './safe-write.js';
 import { matchesUrlPath } from '../../lib/pin-position.js';
 
 // ---------------------------------------------------------------------------
@@ -113,6 +114,69 @@ export function resolveSerialFile(notesDir: string, serial: string): string | nu
 }
 
 // ---------------------------------------------------------------------------
+// Notes kept in memory
+// ---------------------------------------------------------------------------
+
+/** What a listing needs from one note, or null when the file is not a note. */
+type ListedNote = { read: boolean; pin: Omit<PinDescriptor, 'serial'> } | null;
+
+/** Parsed notes per folder and file name, each with the file state it was read from. */
+const noteCache = new Map<string, Map<string, { state: string; note: ListedNote }>>();
+
+/**
+ * A file that changed this recently is read again every time: a second change could leave
+ * the same time and size behind. Some file systems only keep time in steps of 2 seconds.
+ */
+const SETTLED_MS = 3000;
+
+/**
+ * Read one note, from memory when the file has not changed since. Every open tab lists its
+ * notes every four seconds, and reading them all each time held up everything else (#45).
+ */
+function readListed(
+  dir: string,
+  file: string,
+  cached: Map<string, { state: string; note: ListedNote }>,
+  now: number,
+): ListedNote {
+  const path = join(dir, file);
+  const st = statSync(path);
+  // ctime and ino also catch a tool that swaps the file but keeps its modification time.
+  const state = `${st.mtimeMs}:${st.ctimeMs}:${st.size}:${st.ino}`;
+  const known = cached.get(file);
+  if (known?.state === state) return known.note;
+  const note = toListed(readFileSync(path, 'utf8'));
+  if (now - Math.max(st.mtimeMs, st.ctimeMs) > SETTLED_MS) cached.set(file, { state, note });
+  else cached.delete(file);
+  return note;
+}
+
+function toListed(content: string): ListedNote {
+  const note = parseNote(content);
+  // Notes without a string url field are not listed.
+  if (!note || typeof note.fm['url'] !== 'string') return null;
+  const { fm } = note;
+  return {
+    read: fm['status'] === 'read',
+    pin: {
+      mode: (fm['mode'] as 'free' | 'element') ?? 'free',
+      status: (fm['status'] as string) ?? 'unread',
+      url: note.fm['url'],
+      // The WHOLE comment, not its first line: the extension pre-fills its editor
+      // with this text, so anything left out here is deleted when the user saves.
+      text: splitBody(note.body).comment,
+      selector: typeof fm['selector'] === 'string' ? fm['selector'] : undefined,
+      rect: fm['rect'] as PinDescriptor['rect'],
+      // CANONICAL KEY: note_position — D-03 (same name on disk, descriptor, and wire)
+      note_position: fm['note_position'] as PinDescriptor['note_position'],
+      screenshots: Array.isArray(fm['screenshots']) ? (fm['screenshots'] as string[]) : [],
+      reply: typeof fm['reply'] === 'string' ? fm['reply'] : undefined,
+      fixedIn: typeof fm['fixed_in'] === 'string' ? fm['fixed_in'] : undefined,
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
 // listAnnotations — list all notes whose URL path matches the given page URL
 // ---------------------------------------------------------------------------
 
@@ -132,12 +196,15 @@ export function resolveSerialFile(notesDir: string, serial: string): string | nu
  * CANONICAL: reads fm['note_position'] into the note_position descriptor field —
  * the SAME key that buildFrontmatter writes AND the extension consumer reads off
  * the wire. Do NOT use alternative key names (a mismatch breaks free-pin placement).
+ * A note that cannot be read is left out and reported to `opts.onUnreadable`: one file that
+ * OneDrive cannot fetch must not hide all the others.
+ *
  * Also maps fm['reply'] → reply and fm['fixed_in'] → fixedIn (snake_case → camelCase).
  */
 export function listAnnotations(
   notesDir: string,
   pageUrl: string,
-  opts?: { allUrls?: boolean; includeDone?: boolean },
+  opts?: { allUrls?: boolean; includeDone?: boolean; onUnreadable?: (file: string) => void; now?: number },
 ): PinDescriptor[] {
   // Read notes must not produce pins. The review-notes skill marks a note done
   // two ways (belt-and-suspenders): it renames the file to `*.read.md` AND sets
@@ -151,49 +218,42 @@ export function listAnnotations(
   for (const f of allNotes) serialCounts.set(serialOf(f), (serialCounts.get(serialOf(f)) ?? 0) + 1);
   const pins: PinDescriptor[] = [];
 
+  const cached = noteCache.get(notesDir) ?? new Map<string, { state: string; note: ListedNote }>();
+  noteCache.set(notesDir, cached);
+  if (cached.size > 0) {
+    const present = new Set(allNotes);
+    for (const file of cached.keys()) if (!present.has(file)) cached.delete(file);
+  }
+
   for (const file of files) {
     // A serial used by several notes cannot identify one — use the full id instead.
     const serial = serialCounts.get(serialOf(file)) === 1 ? serialOf(file) : noteId(file);
-    const note = parseNote(readFileSync(join(notesDir, file), 'utf8'));
+    let note: ListedNote;
+    try {
+      note = readListed(notesDir, file, cached, opts?.now ?? Date.now());
+    } catch (err) {
+      // Gone since the folder was listed: renamed or deleted, which is no problem.
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') opts?.onUnreadable?.(file);
+      continue;
+    }
     if (!note) continue;
-    const { fm } = note;
 
     // Skip notes explicitly marked read in frontmatter (secondary signal —
     // catches an in-place status flip that did not rename the file).
-    if (!opts?.includeDone && (fm['status'] as string) === 'read') continue;
-
-    // Skip notes without a string url field
-    if (typeof fm['url'] !== 'string') continue;
+    if (!opts?.includeDone && note.read) continue;
 
     // D-02: path-only URL match (query string ignored). Skipped for project-wide
     // listing (opts.allUrls) so notes from every page are returned.
-    if (!opts?.allUrls && !matchesUrlPath(fm['url'], pageUrl)) continue;
+    if (!opts?.allUrls && !matchesUrlPath(note.pin.url, pageUrl)) continue;
 
-    // The WHOLE comment, not its first line: the extension pre-fills its editor
-    // with this text, so anything left out here is deleted when the user saves.
-    const text = splitBody(note.body).comment;
-
-    pins.push({
-      serial,
-      mode: (fm['mode'] as 'free' | 'element') ?? 'free',
-      status: (fm['status'] as string) ?? 'unread',
-      url: fm['url'],
-      text,
-      selector: typeof fm['selector'] === 'string' ? fm['selector'] : undefined,
-      rect: fm['rect'] as PinDescriptor['rect'],
-      // CANONICAL KEY: note_position — D-03 (same name on disk, descriptor, and wire)
-      note_position: fm['note_position'] as PinDescriptor['note_position'],
-      screenshots: Array.isArray(fm['screenshots']) ? (fm['screenshots'] as string[]) : [],
-      reply: typeof fm['reply'] === 'string' ? fm['reply'] : undefined,
-      fixedIn: typeof fm['fixed_in'] === 'string' ? fm['fixed_in'] : undefined,
-    });
+    pins.push({ serial, ...note.pin });
   }
 
   return pins;
 }
 
 // ---------------------------------------------------------------------------
-// editNote — overwrite note body in place; set status:unread; preserve frontmatter+screenshots
+// editNote — replace the note body; set status:unread; preserve frontmatter+screenshots
 // ---------------------------------------------------------------------------
 
 /**
@@ -205,12 +265,17 @@ export function listAnnotations(
  * Throws {statusCode:403} when resolved path fails isInsideDir guard (T-06-02).
  *
  * D-04: editing an already-read note re-marks it unread (you changed it).
+ *
+ * `base` is the comment the edit began with. When the note no longer says that, because an
+ * agent, another computer or a second tab changed it, nothing is written and the comment it
+ * has now is returned. Extensions up to 1.8.0 send no base; their edits always win.
  */
 export async function editNote(
   notesDir: string,
   serial: string,
   newComment: string,
-): Promise<void> {
+  base?: string,
+): Promise<{ changedTo?: string }> {
   const mdPath = resolveSerialFile(notesDir, serial);
   if (!mdPath) {
     throw Object.assign(new Error('not found'), { statusCode: 404 });
@@ -224,12 +289,15 @@ export async function editNote(
     throw Object.assign(new Error('malformed note: no valid frontmatter'), { statusCode: 400 });
   }
 
+  const { comment, generated } = splitBody(note.body);
+  if (base !== undefined && comment !== base.trim() && comment !== newComment.trim()) return { changedTo: comment };
+
   note.fm['status'] = 'unread';
   const newFmBlock = '---\n' + yamlStringify(note.fm) + '---\n';
-  const { generated } = splitBody(note.body);
   const newBody = newComment + '\n' + (generated ? '\n' + generated : '');
 
-  await writeFile(mdPath, newFmBlock + newBody, 'utf8');
+  await replaceFile(mdPath, newFmBlock + newBody);
+  return {};
 }
 
 // ---------------------------------------------------------------------------

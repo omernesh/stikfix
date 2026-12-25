@@ -55,16 +55,17 @@ No cloud. No accounts. No sign-up. Everything stays on `127.0.0.1` — **your co
 
 1. Download the latest **`stikfix-setup-<version>.exe`** from the [latest release](https://github.com/omernesh/stikfix/releases/latest).
 2. Run it. It needs **administrator rights** — it writes a browser policy so the extension can install itself.
+   **Windows account without administrator rights:** the installer sets stikfix up for the administrator who approves it, not for you, and warns about that. Use the [developer path](#developer-path-macos-linux-or-from-source-on-windows) instead; it needs no administrator.
    **Smart App Control:** our programs are not signed, so Windows will probably block the installer and `stikfix-host.exe` on PCs where Smart App Control is on. On those PCs, use the [developer path](#developer-path-macos-linux-or-from-source-on-windows), which runs on Node.js instead. See [code signing](docs/code-signing.md) for details and options.
 3. Pick a setup type:
-   - **Complete** — installs the host, force-installs the extension into every Chromium browser it finds (Chrome/Edge/Brave), sets the host to run on Windows login, and adds a desktop shortcut. Fully automatic — no terminal.
+   - **Complete** — installs the host, force-installs the extension into every Chromium browser it finds (Chrome/Edge/Brave), sets the host to run on Windows login, and adds a desktop shortcut. No terminal needed.
    - **Custom** — pick components (the host; which browsers get the extension) and tasks (run-on-startup, desktop shortcut) individually, and choose your notes folder.
 4. The wizard finishes with a **post-install health check** that verifies the host binds, native messaging is registered, the browser force-install policy is set, and the notes folder is writable.
-5. Open Chrome/Edge/Brave — the extension is already there, next time the browser starts. You'll see **"Installed by your organization"** next to it; that's expected and correct for a self-hosted extension. It's force-installed via enterprise policy (`ExtensionInstallForcelist`) pointed at a self-hosted update manifest, not a Chrome Web Store listing.
+5. Restart your browser. On PCs managed by a company, the extension is then there by itself. You'll see **"Installed by your organization"** next to it; that's expected and correct for a self-hosted extension. It's force-installed via enterprise policy (`ExtensionInstallForcelist`) pointed at a self-hosted update manifest, not a Chrome Web Store listing.
    **Extension not there?** Chrome and Edge accept policy installs from outside their stores only on Windows PCs that are joined to a company domain or enrolled in browser management. On any other PC, load it once by hand: open `chrome://extensions`, turn on **Developer mode** (and leave it on), click **Load unpacked** and pick `C:\Program Files\Stikfix\extension`. It updates itself from then on.
 6. Open your app, click **Enter Review Mode**, and start dropping notes.
 
-The installer ships **`stikfix-host.exe`**, a self-contained binary — no Node.js needs to be installed on the machine. Re-run the health check anytime with `stikfix-host.exe doctor`, or the **"Stikfix Health Check"** shortcut it adds to the Start menu. To remove everything — host, browser policy entry, startup entry, native-messaging registration — use Windows **Add or remove programs**.
+The installer ships **`stikfix-host.exe`**, a self-contained binary — no Node.js needs to be installed on the machine. Re-run the health check anytime with `stikfix-host.exe doctor`, or the **"Stikfix Health Check"** shortcut it adds to the Start menu. To remove everything — host, browser policy entry, startup entry, native-messaging registration — use Windows **Add or remove programs**. An extension you loaded by hand stays in the browser; remove it on the extensions page.
 
 For advanced use or troubleshooting, the same binary takes subcommands directly: `stikfix-host.exe serve --root <dir>`, `stikfix-host.exe doctor` (prints the health checklist), `stikfix-host.exe register` / `stikfix-host.exe uninstall`.
 
@@ -73,7 +74,7 @@ For advanced use or troubleshooting, the same binary takes subcommands directly:
 stikfix keeps itself current with **no reinstalling by hand**:
 
 - **Extension, installed by the browser** — updates itself. It looks for a new release when the browser starts and every hour, and installs it as soon as no note is open, so an update never costs you text you are typing.
-- **Extension, loaded by hand** — the browser never updates these copies, but stikfix does: when newer files appear in the folder you loaded, it reloads itself. With the Windows installer that happens when you click the tray update; from source, after `git pull` and `npm run build`. The popup shows your version and tells you when a newer one is out.
+- **Extension, loaded by hand** — the browser never updates these copies, but stikfix does: when newer files appear in the folder you loaded, it reloads itself. With the Windows installer that happens when you click the tray update; from source, after `git pull` and `npm run build`. The popup shows your version and tells you when a newer one is out. If the host was updated and the extension wasn't, the extension notices as soon as it talks to the host, and updates too. If the popup still shows the older version, restart the browser; a copy loaded by hand has to be loaded from the folder that the update writes to: `C:\Program Files\Stikfix\extension` with the Windows installer, `stikfix-extension` in your home folder with `npx`.
 - **Host** — checks GitHub for a newer release on startup and every ~6 hours. When one is available, the **system-tray icon** shows an *update available* balloon and an **Update Stikfix (vX.Y.Z)** item in its right-click menu. Click it and stikfix downloads the new installer, **verifies its SHA-256**, and runs it (one Windows permission prompt) to replace and restart the host — your notes folder and settings are preserved. If you set stikfix up with `npx`, it shows the command to run instead.
 
 The **system-tray icon** is also your at-a-glance host status: green when the host is running, and its menu lets you open the notes folder, stop the host, or apply a pending update.
@@ -89,17 +90,19 @@ Everything the Windows installer automates above, you can also do by hand — th
 #### 1. Install the host (one command)
 
 ```bash
-npx --yes stikfix@latest init --root /path/to/your/project
+npx --yes stikfix@latest init
 ```
+
+Run it once per computer, from any folder. It covers all your projects: the first note on a new site asks where that site's notes should go.
 
 This turnkey installer:
 
 - registers the secure native-messaging host for **Chrome and Edge** (user-level, no admin rights),
-- writes a small config pointing at your project,
+- sets up a default notes folder, `stikfix-notes` in your home folder (on Windows in Documents). Choose another with `--root <folder>`,
 - creates a **"Stikfix Host" launcher on your Desktop** so you can start the backend with a double-click — no terminal babysitting,
 - puts the ready-built extension in **`stikfix-extension`** in your home folder.
 
-> **Keep it current:** re-run `npx --yes stikfix@latest init --root /path/to/your/project` anytime to update the host and the extension. The loaded extension then reloads itself. Restart a running host afterwards; until then it stays on the old version.
+> **Keep it current:** re-run `npx --yes stikfix@latest init` anytime to update the host and the extension. Your default folder stays the same. The loaded extension then reloads itself. A host that is still running is replaced with the new version.
 
 #### 2. Start the host
 

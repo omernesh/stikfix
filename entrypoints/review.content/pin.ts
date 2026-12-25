@@ -19,7 +19,11 @@
  *  - sfx-* namespace (INVARIANT D)
  */
 
+import { DRAFT_KEPT, putCardAside } from './card.js';
+import { draftArea, loadDraft } from './draft-area.js';
+import { createDraftKeeper, draftPlace, dropDrafts, editToRestore, newRequestId } from '../../lib/drafts.js';
 import { SFX_LIST_ANNOTATIONS, SFX_EDIT_ANNOTATION, SFX_DELETE_ANNOTATION, SFX_GET_SCREENSHOT } from '../../lib/types.js';
+import type { MsgEditAnnotation } from '../../lib/types.js';
 import { computePinPosition } from '../../lib/pin-position.js';
 import { mapSendOutcome } from '../../lib/error-toast.js';
 
@@ -64,6 +68,9 @@ let _container: HTMLElement | null = null;
 // never append pins from a superseded fetch on top of the current ones.
 let _mountToken = 0;
 
+/** How many notes the host could not read at the last look. */
+let _unreadable = 0;
+
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
@@ -97,17 +104,17 @@ export async function mountPins(
   // chrome.runtime.lastError fires or no response is returned before the SW wakes).
   // A genuine ok:true result (even pins:[]) is never retried.
   const RETRY_DELAYS = [250, 600, 1200]; // ms — short backoff for SW wake-up race
-  let resp: { ok: boolean; pins?: PinDescriptor[]; error?: string } = { ok: false, error: 'not started' };
+  let resp: { ok: boolean; pins?: PinDescriptor[]; unreadable?: number; error?: string } = { ok: false, error: 'not started' };
   for (let attempt = 0; attempt <= RETRY_DELAYS.length; attempt++) {
     if (attempt > 0) {
       // Back off before retry
       await new Promise<void>(r => setTimeout(r, RETRY_DELAYS[attempt - 1]));
     }
-    const r = await new Promise<{ ok: boolean; pins?: PinDescriptor[]; error?: string }>(
+    const r = await new Promise<{ ok: boolean; pins?: PinDescriptor[]; unreadable?: number; error?: string }>(
       (resolve) => {
         chrome.runtime.sendMessage(
           { type: SFX_LIST_ANNOTATIONS, tabId } as { type: string; tabId: number },
-          (raw: { ok: boolean; pins?: PinDescriptor[]; error?: string } | undefined) => {
+          (raw: { ok: boolean; pins?: PinDescriptor[]; unreadable?: number; error?: string } | undefined) => {
             if (chrome.runtime.lastError || !raw) {
               resolve({ ok: false, error: chrome.runtime.lastError?.message ?? 'no response' });
             } else {
@@ -134,6 +141,17 @@ export async function mountPins(
   if (myToken !== _mountToken) return;
 
   const pins = resp.pins;
+
+  // Say it once, not after every refresh.
+  const unreadable = Number(resp.unreadable) || 0;
+  if (unreadable > _unreadable) {
+    showToastFn(
+      `${unreadable === 1 ? '1 note' : `${unreadable} notes`} could not be read, so not all are shown. ` +
+        'If your notes are in OneDrive, check that it is running.',
+      true,
+    );
+  }
+  _unreadable = unreadable;
 
   // Register ONE shared throttled scroll + resize listener for element pin repositioning
   let _lastRepos = 0;
@@ -301,6 +319,7 @@ export function openPinCard(
   showToastFn: (msg: string, isError: boolean) => void
 ): void {
   // Remove any existing pin card to enforce single-card contract
+  if (putCardAside()) showToastFn(DRAFT_KEPT, false);
   const existing = container.querySelector<HTMLElement>('#sfx-card');
   if (existing) {
     existing.remove();
@@ -479,6 +498,7 @@ export function openPinCard(
           }
           if (resp.ok) {
             showToastFn('Note deleted', false);
+            void dropDrafts(draftArea(), draftPlace(data.url, data.serial)).catch(() => undefined);
             // Remove the pin for this serial from DOM
             _removePinBySerial(data.serial);
             card.remove();
@@ -504,6 +524,46 @@ export function openPinCard(
     textarea.setAttribute('placeholder', 'Type your note…');
     textarea.value = data.text;
     body.appendChild(textarea);
+
+    // Unsaved changes survive everything but Save and Discard, like a new note.
+    const place = draftPlace(data.url, data.serial);
+    let requestId = newRequestId();
+    let base = data.text;
+
+    /** Show another version of the text under the editor, to read and copy from. */
+    const showOtherText = (message: string, text: string): void => {
+      body.querySelectorAll('.sfx-old-draft-label, .sfx-old-draft').forEach((el) => el.remove());
+      const label = document.createElement('p');
+      label.className = 'sfx-old-draft-label';
+      label.textContent = message;
+      const other = document.createElement('textarea');
+      other.className = 'sfx-old-draft';
+      other.readOnly = true;
+      other.value = text;
+      other.setAttribute('aria-label', message);
+      body.append(label, other);
+    };
+    const keeper = createDraftKeeper(draftArea(), () => place, () => requestId, () => ({
+      text: textarea.value === base ? '' : textarea.value,
+      shots: [],
+      base,
+    }), tabId);
+    textarea.addEventListener('input', () => keeper.changed());
+    window.addEventListener('pagehide', () => keeper.flush());
+    void loadDraft(place).then((draft) => {
+      const what = editToRestore(draft, base);
+      if (!draft || textarea.value !== base) return;
+      requestId = draft.requestId; // go on with it, instead of keeping a second one
+      if (what === 'none') return;
+      if (what === 'outdated') {
+        // Show it, but never let Save write it over a text it was not made for.
+        showOtherText('This note has changed since you edited it. Your unsaved text was:', draft.text);
+        return;
+      }
+      textarea.value = draft.text;
+      textarea.dispatchEvent(new Event('input'));
+      showToastFn('Your unsaved changes are back.', false);
+    });
 
     // Replace footer with Save/Discard changes
     footer.replaceChildren();
@@ -542,6 +602,7 @@ export function openPinCard(
 
     // Discard changes → close card
     discardBtn.addEventListener('click', () => {
+      keeper.clear();
       card.remove();
       document.removeEventListener('keydown', onKeyDown);
     });
@@ -567,8 +628,9 @@ export function openPinCard(
           tabId,
           serial: data.serial,
           comment: newText,
-        } as { type: string; tabId: number; serial: string; comment: string },
-        (resp: { ok: boolean; error?: string } | undefined) => {
+          base,
+        } satisfies MsgEditAnnotation,
+        (resp: { ok: boolean; error?: string; changedTo?: string } | undefined) => {
           if (chrome.runtime.lastError || !resp) {
             showToastFn(
               'Extension error: ' + (chrome.runtime.lastError?.message ?? 'no response'),
@@ -582,6 +644,7 @@ export function openPinCard(
           }
           if (resp.ok) {
             showToastFn('Note saved', false);
+            keeper.clear();
             // Update pin: dot → unread (red), update preview text, update data
             data.text = newText;
             data.status = 'unread';
@@ -589,7 +652,17 @@ export function openPinCard(
             card.remove();
             document.removeEventListener('keydown', onKeyDown);
           } else {
-            showToastFn(resp.error ?? 'Save failed', true);
+            if (resp.changedTo !== undefined) {
+              // Changed by an agent, another computer or another tab. The user has now seen
+              // that text, so saving once more replaces it on purpose.
+              base = resp.changedTo;
+              data.text = resp.changedTo;
+              showOtherText('This note was changed elsewhere. It now says the text below. Save again to replace it.', resp.changedTo);
+              keeper.changed();
+              showToastFn('Not saved: the note was changed elsewhere', true);
+            } else {
+              showToastFn(resp.error ?? 'Save failed', true);
+            }
             saveBtn.disabled = false;
             saveBtn.textContent = 'Save';
             discardBtn.disabled = false;

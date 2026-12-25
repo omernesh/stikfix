@@ -268,11 +268,13 @@ async function handleListAnnotations(
 ): Promise<void> {
   const params = queryOf(req);
   const notesDir = resolveNotesDir(cfg, params.get('targetDir') ?? undefined);
+  let unreadable = 0;
   const pins = listAnnotations(notesDir, params.get('url') ?? '', {
     allUrls: params.get('scope') === 'all',
     includeDone: params.get('done') === '1',
+    onUnreadable: () => unreadable++,
   });
-  sendJson(res, 200, { ok: true, pins });
+  sendJson(res, 200, { ok: true, version: VERSION, pins, ...(unreadable > 0 ? { unreadable } : {}) });
 }
 
 /**
@@ -297,12 +299,15 @@ async function handleEditAnnotation(
   cfg: Config,
   serial: string,
 ): Promise<void> {
-  const parsed = await readJson<{ comment?: unknown } | null>(req);
+  const parsed = await readJson<{ comment?: unknown; base?: unknown } | null>(req);
   // Without this check a missing comment would blank the note.
   if (typeof parsed?.comment !== 'string') throw httpError(400, 'invalid payload');
+  const { comment, base } = parsed;
+  if (base !== undefined && typeof base !== 'string') throw httpError(400, 'invalid payload');
   const notesDir = resolveNotesDir(cfg, queryOf(req).get('targetDir') ?? undefined);
-  await editNote(notesDir, serial, parsed.comment);
-  sendJson(res, 200, { ok: true });
+  // Locked, so that two tabs saving at once cannot both see the old text.
+  const { changedTo } = await withSerialLock(() => editNote(notesDir, serial, comment, base));
+  sendJson(res, 200, changedTo === undefined ? { ok: true } : { ok: false, changedTo });
 }
 
 /** DELETE /annotation/<serial> — remove the .md file and its +N.png screenshots (D-05/D-06). */

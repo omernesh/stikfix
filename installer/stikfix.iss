@@ -103,10 +103,60 @@ begin
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM stikfix-host.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
 
+{ Whether the account that approved the administrator prompt is the one that started setup.
+  Setup registers the host, autostart and the notes folder for the account it runs as. On a
+  Windows account without administrator rights that is the other person's. When this cannot
+  be found out, setup goes on. }
+function RunsAsStarter(): Boolean;
+var
+  Account: String;
+  ResultCode: Integer;
+begin
+  Account := GetEnv('USERDOMAIN') + '\' + GetEnv('USERNAME');
+  ResultCode := -1;
+  try
+    if not ExecAsOriginalUser(ExpandConstant('{sys}\cmd.exe'),
+         '/d /c "if /i "%USERDOMAIN%\%USERNAME%"=="' + Account + '" (exit 0) else (exit 77)"',
+         '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+      ResultCode := -1;
+  except
+    ResultCode := -1;
+  end;
+  Log('Account check: ' + IntToStr(ResultCode));
+  Result := ResultCode <> 77;
+end;
+
+function InitializeSetup(): Boolean;
+begin
+  { Silent updates go on as before: they answer Yes. }
+  Result := RunsAsStarter() or (SuppressibleMsgBox(
+    'Setup is running as another Windows account: ' + GetUserNameString() + '.' + #13#10 + #13#10
+    + 'Stikfix would be set up for that account, not for yours. You can use this command instead. '
+    + 'It needs Node.js but no administrator rights:' + #13#10 + #13#10
+    + 'npx --yes stikfix@latest init' + #13#10 + #13#10
+    + 'Install for ' + GetUserNameString() + ' anyway?',
+    mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDYES) = IDYES);
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   StopHost();
   Result := '';
+end;
+
+{ Chrome and Edge ignore the policy on PCs that no company manages, which is most of them.
+  Setup cannot see that, so it always says what to do then. }
+function NextSteps(): String;
+begin
+  Result := '';
+  if WizardIsComponentSelected('ext') then
+    Result := 'Next: restart your browser. The Stikfix extension should appear by itself.' + #13#10 + #13#10
+      + 'If it does not, your browser refused the automatic install. That is normal on PCs that '
+      + 'are not managed by a company. Load the extension once by hand:' + #13#10
+      + '1. Open chrome://extensions, edge://extensions or brave://extensions.' + #13#10
+      + '2. Turn on Developer mode, and leave it on.' + #13#10
+      + '3. Click "Load unpacked" and pick this folder:' + #13#10
+      + ExpandConstant('{app}\extension') + #13#10 + #13#10;
 end;
 
 { Run the doctor health check and surface its output on the Verification page. }
@@ -130,13 +180,13 @@ begin
        '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
   begin
     if LoadStringFromFile(TmpFile, Output) then
-      VerifyPage.RichEditViewer.Text := 'Post-install health check:' + #13#10 + #13#10 + Output
+      VerifyPage.RichEditViewer.Text := NextSteps() + 'Post-install health check:' + #13#10 + #13#10 + Output
     else
-      VerifyPage.RichEditViewer.Text := 'Post-install health check:' + #13#10 + #13#10
+      VerifyPage.RichEditViewer.Text := NextSteps() + 'Post-install health check:' + #13#10 + #13#10
         + '(The health check ran but its output could not be read.)';
   end
   else
-    VerifyPage.RichEditViewer.Text := 'Post-install health check:' + #13#10 + #13#10
+    VerifyPage.RichEditViewer.Text := NextSteps() + 'Post-install health check:' + #13#10 + #13#10
       + 'Could not launch the Stikfix host for verification.' + #13#10
       + 'You can run it manually later from the Start Menu (Stikfix Health Check).';
 end;
@@ -184,9 +234,9 @@ begin
 
   VerifyPage := CreateOutputMsgMemoPage(
     wpInstalling,
-    'Verification',
-    'Post-install health check',
-    'Stikfix ran a health check after installation. Review the results below, then click Next to finish.',
+    'Next steps',
+    'How to get the extension, and a health check',
+    'Read the next steps below, then click Next to finish.',
     '');
 end;
 

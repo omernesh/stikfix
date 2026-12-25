@@ -60,7 +60,7 @@
   position: fixed;
   top: 16px;
   right: 16px;
-  /* Above the FAB (4) so the chip's exit/send controls always win pointer
+  /* Above the FAB (4) so the chip's controls always win pointer
      events when the draggable FAB is parked over the chip (UAT overlap fix). */
   z-index: 5;
   background: var(--sfx-pill-bg);
@@ -79,7 +79,7 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  max-width: 400px;
+  max-width: min(480px, calc(100vw - 32px));
   white-space: nowrap;
 }
 
@@ -125,6 +125,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   flex: 1;
+}
+
+/* Short texts such as "No folder yet" are never cut; a folder path may be. */
+.sfx-chip-label:not(.sfx-label-routed) {
+  flex: 0 0 auto;
 }
 
 /* Inline confirmation / error message.
@@ -182,12 +187,16 @@
   transform: scale(0.95);
 }
 
-.sfx-chip-btn.sfx-btn-send {
+.sfx-chip-btn.sfx-btn-folder {
   background: var(--sfx-pill-accent);
   color: #ffffff;
 }
 
-.sfx-chip-btn.sfx-btn-send:hover {
+.sfx-chip-btn[hidden] {
+  display: none;
+}
+
+.sfx-chip-btn.sfx-btn-folder:hover {
   background: var(--sfx-pill-accent-hover);
 }
 
@@ -320,6 +329,26 @@
   outline: none;
   border-color: #3b82f6;
   box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.32);
+}
+
+.sfx-old-draft-label {
+  margin: 8px 0 4px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #fbbf24;
+}
+
+.sfx-old-draft {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 60px;
+  resize: vertical;
+  font: 13px/1.5 system-ui, -apple-system, sans-serif;
+  color: #b6bac3;
+  border: 1px dashed rgba(255, 255, 255, 0.25);
+  border-radius: 9px;
+  padding: 6px 8px;
+  background: transparent;
 }
 
 .sfx-card-footer {
@@ -1225,4 +1254,33 @@
 
 .sfx-draw-save:hover {
   background: var(--sfx-pill-accent-hover);
+}
+
+/* First-time hint, below the toolbar; the notes panel opens over it */
+.sfx-first-hint {
+  position: fixed;
+  top: 68px;
+  right: 16px;
+  z-index: 3;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 32px);
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--sfx-pill-accent);
+  color: #ffffff;
+  font: 13px/1.4 system-ui, -apple-system, sans-serif;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+
+.sfx-first-hint button {
+  border: none;
+  padding: 2px 4px;
+  background: transparent;
+  color: inherit;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
 }

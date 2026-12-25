@@ -11,15 +11,28 @@ import * as http from 'node:http';
 import { resolve as resolvePath } from 'node:path';
 import { BIND_HOST } from './bind.js';
 
+export interface RunningHost {
+  port: number;
+  /** Missing if the answer has none. */
+  version?: string;
+}
+
 /**
  * Probe an existing host instance on the given port.
  *
- * Returns { port } if a live stikfix-host is running for the same root,
+ * Returns its port and version if a live stikfix-host is running for the same root,
  * or null if the port is stale / belongs to something else / unreachable.
  *
  * Bounded by a 700 ms timeout. Uses node:http only (builtins, no new deps).
  */
-export function probeExistingHost(root: string, port: number): Promise<{ port: number } | null> {
+export async function probeExistingHost(root: string, port: number): Promise<RunningHost | null> {
+  const host = await probePort(port);
+  if (!host || resolvePath(host.root) !== resolvePath(root)) return null;
+  return host.version === undefined ? { port } : { port, version: host.version };
+}
+
+/** The stikfix host on this port, whatever folder it is for. */
+export function probePort(port: number): Promise<(RunningHost & { root: string }) | null> {
   return new Promise((resolve) => {
     const options: http.RequestOptions = {
       hostname: BIND_HOST,
@@ -40,10 +53,10 @@ export function probeExistingHost(root: string, port: number): Promise<{ port: n
           const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
           if (
             body['app'] === 'stikfix' &&
-            typeof body['root'] === 'string' &&
-            resolvePath(body['root'] as string) === resolvePath(root)
+            typeof body['root'] === 'string'
           ) {
-            resolve({ port });
+            const found = { port, root: body['root'] };
+            resolve(typeof body['version'] === 'string' ? { ...found, version: body['version'] } : found);
           } else {
             resolve(null);
           }
