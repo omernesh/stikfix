@@ -1085,7 +1085,7 @@ async function handlePickFolder(
 
         // CASE 3: not a valid FOLDER_PICKED frame, or empty/null folder → the
         // user dismissed the dialog (or the pick was invalid). This IS a cancel,
-        // so flag it (`cancelled: true`) — UI shows "drop again to pick one".
+        // so flag it (`cancelled: true`) — UI says to click Send again.
         if (!r || r.type !== 'FOLDER_PICKED' || typeof r.folder !== 'string' || r.folder.length === 0) {
           resolve({ ok: false, error: 'No folder selected', cancelled: true });
           return;

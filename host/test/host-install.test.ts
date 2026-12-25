@@ -1,5 +1,7 @@
 /** bin/host-install.ts: the permanent copy of the host that `npx stikfix init` creates. */
 
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -36,6 +38,22 @@ describe('the permanent host folder', () => {
     removeHost(home);
     removeHost(home);
     assert.ok(!existsSync(hostDir(home)));
+  });
+
+  test('is removed while a host from it is running, and that host keeps working', async () => {
+    const source = inCache('host.cjs', "process.on('message', () => process.send('here')); process.send('up');");
+    const [host] = installHost(home, [source]);
+    const child = spawn(process.execPath, [host], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
+    try {
+      assert.deepEqual((await once(child, 'message'))[0], 'up');
+      removeHost(home);
+      assert.ok(!existsSync(hostDir(home)));
+      child.send('still there?');
+      assert.deepEqual((await once(child, 'message'))[0], 'here');
+    } finally {
+      child.kill();
+      await once(child, 'exit');
+    }
   });
 
   test('a failed copy keeps the old file and is reported', () => {

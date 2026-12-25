@@ -7,7 +7,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -319,7 +319,7 @@ describe('handlePickFolder — FOLDER_PICKED frame shape (ONB-04)', () => {
 
   test('no program that can show a dialog → ERROR that says what to install', async () => {
     const cap = captureFrame();
-    const pick = async (): Promise<string | null> => { throw new NoFolderDialogError(); };
+    const pick = async (): Promise<string | null> => { throw new NoFolderDialogError('missing'); };
     await handlePickFolder('https://example.com', pick, 'linux', cap.out);
     const frame = cap.read() as { type?: string; error?: string } | null;
     assert.strictEqual(frame?.type, 'ERROR');
@@ -335,6 +335,27 @@ describe('handlePickFolder — FOLDER_PICKED frame shape (ONB-04)', () => {
       process.env['PATH'] = path;
     }
   });
+
+  // What the real programs print and return; a cancel is exit code 1 without such a message.
+  for (const [what, tool, message, code, noScreen] of [
+    ['zenity without a screen (GTK 4)', 'zenity', 'Gtk-WARNING **: 08:55:57.056: Failed to open display', 1, true],
+    ['zenity without a screen (GTK 3)', 'zenity', 'Gtk-WARNING **: cannot open display: ', 1, true],
+    ['kdialog without a screen', 'kdialog', 'qt.qpa.xcb: could not connect to display', 134, true],
+    ['a cancel, with an unrelated warning', 'zenity', 'Gtk-WARNING **: Unknown key gtk-modules', 1, false],
+  ] as Array<[string, string, string, number, boolean]>) {
+    test(`Linux: ${what}`, { skip: process.platform === 'win32' }, async () => {
+      const bin = mkdtempSync(join(realDir, 'bin-'));
+      writeFileSync(join(bin, tool), `#!/bin/sh\necho '${message}' >&2\nexit ${code}\n`, { mode: 0o755 });
+      const path = process.env['PATH'];
+      process.env['PATH'] = bin;
+      try {
+        if (noScreen) await assert.rejects(pickFolder('x', 'linux'), /cannot reach your screen/);
+        else assert.strictEqual(await pickFolder('x', 'linux'), null);
+      } finally {
+        process.env['PATH'] = path;
+      }
+    });
+  }
 
   test('pick resolves a system directory → folder:null (deny-list)', async () => {
     const sysDir = process.platform === 'win32' ? 'C:\\Windows' : '/etc';

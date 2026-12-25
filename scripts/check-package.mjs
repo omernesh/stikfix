@@ -1,7 +1,7 @@
 // Runs before `npm pack` and `npm publish`: the package has to contain the built extension in
 // the version that is being published, and its bundled programs have to start.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,14 +21,25 @@ if (built !== wanted) fail(`The built extension is ${built}, but the package is 
 
 const home = mkdtempSync(join(tmpdir(), 'sfx-package-'));
 try {
-  // Asking for help must not install anything.
-  const help = spawnSync(process.execPath, [file('dist/host/stikfix-init.cjs'), 'init', '--help'], {
-    env: { ...process.env, HOME: home, USERPROFILE: home },
-    encoding: 'utf8',
-    timeout: 10_000,
-  });
-  if (help.status !== 0 || !help.stdout.includes('Usage:') || readdirSync(home).length > 0) {
-    fail(`The install command does not show its help: ${help.stderr}`);
+  // Asking for help must not install or remove anything.
+  const showsHelp = (command) => {
+    const before = readdirSync(home, { recursive: true }).join();
+    const help = spawnSync(process.execPath, [file('dist/host/stikfix-init.cjs'), command, '--help'], {
+      env: { ...process.env, HOME: home, USERPROFILE: home },
+      encoding: 'utf8',
+      timeout: 10_000,
+    });
+    const ok = help.status === 0 && help.stdout.includes('Usage:') && readdirSync(home, { recursive: true }).join() === before;
+    if (!ok) fail(`"${command} --help" does not only show the help: ${help.stderr}`);
+    return ok;
+  };
+  // One guard serves both. If it is broken, stop before a real uninstall on this computer.
+  if (showsHelp('init')) {
+    const settings = join(home, '.config', 'stikfix');
+    mkdirSync(settings, { recursive: true });
+    writeFileSync(join(settings, 'config.json'), '{}');
+    showsHelp('uninstall');
+    rmSync(join(home, '.config'), { recursive: true });
   }
 
   // Without a config the pairing helper answers with an error; what counts is that it answers.
