@@ -15,7 +15,7 @@ export interface SyncStatus {
 const NO_REPO = 'not a git repository';
 
 /** Pauses between the questions, in seconds: about a minute in all. */
-const PAUSES = [1, 1, 2, 3, 5, 8, 10, 15, 15];
+const PAUSES = [1, 1, 2, ...Array<number>(19).fill(3)];
 
 /**
  * Why the notes did not go out, or undefined if they did. `before` is the failure of the

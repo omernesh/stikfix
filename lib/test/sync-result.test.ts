@@ -34,3 +34,11 @@ test('no answer in a minute, or an extension that was reloaded: the previous fai
 test('a folder without git is no failure', async () => {
   assert.equal(await syncFailure(host({ ok: false, error: 'not a git repository', at: 101 }).ask, undefined, 100, now), undefined);
 });
+
+test('a slow failure, such as a sign-in that is refused, is told soon after it happened', async () => {
+  let clock = 0;
+  const failsAt = 22;
+  const ask = async () => (clock < failsAt ? null : { ok: false, error: 'Authentication failed', at: 100 + failsAt });
+  assert.equal(await syncFailure(ask, undefined, 100, async (seconds) => { clock += seconds; }), 'Authentication failed');
+  assert.ok(clock <= failsAt + 3, `told after ${clock} s`);
+});
