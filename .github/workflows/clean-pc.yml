@@ -46,8 +46,8 @@ jobs:
           $v = if ('${{ matrix.mode }}' -like 'update*') { '1.10.3' } else { '1.11.0' }
           Invoke-WebRequest "https://github.com/omernesh/stikfix/releases/download/v$v/stikfix-setup-$v.exe" -OutFile C:\walk\setup.exe
           if ('${{ matrix.mode }}' -eq 'journey') {
-            while ((gh api repos/omernesh/stikfix/actions/runs/51868132437 --jq .status) -ne 'completed') { Start-Sleep 15 }
-            gh run download 51868132437 -R omernesh/stikfix -D C:\build; Copy-Item (Get-ChildItem C:\build -Recurse -Filter stikfix-setup-1.12.0.exe).FullName C:\walk\setup.exe -Force
+            while ((gh api repos/omernesh/stikfix/actions/runs/51869736846 --jq .status) -ne 'completed') { Start-Sleep 15 }
+            gh run download 51869736846 -R omernesh/stikfix -D C:\build; Copy-Item (Get-ChildItem C:\build -Recurse -Filter stikfix-setup-1.12.0.exe).FullName C:\walk\setup.exe -Force
           }
           if ('${{ matrix.mode }}' -eq 'hang') { node hang.cjs } else { if ('${{ matrix.mode }}' -eq 'updateclean') { $env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine') }; node new.cjs $('${{ matrix.mode }}' -replace 'clean') C:\walk\setup.exe }
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
