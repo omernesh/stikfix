@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.12.1] - 2026-12-26
+
+### Updating
+- As with 1.12.0: click the update in the tray icon, or run `npx --yes stikfix@latest init`. Your notes, folders and settings stay as they are.
+
 ### Fixed
 
 - **Problems with "Update Stikfix" in the tray menu are now shown in a window** that says what to do. Until now they were only Windows notifications, which nobody sees while "Do not disturb" is on.
