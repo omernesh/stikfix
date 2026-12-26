@@ -235,9 +235,9 @@ var
 begin
   NotesPage := CreateInputDirPage(
     wpSelectTasks,
-    'Notes folder',
-    'Where should captured notes be written?',
-    'Stikfix writes each note as a markdown file into this folder. Choose a location, then click Next.',
+    'Default notes folder',
+    'You can leave this as it is.',
+    'You choose your project folder later: Stikfix asks for it with the first note on each site. This folder is only the default.',
     False,
     '');
   NotesPage.Add('');
@@ -278,6 +278,14 @@ begin
   { When the Verification page appears (after install + host registration), run doctor. }
   if (VerifyPage <> nil) and (CurPageID = VerifyPage.ID) then
     RunDoctorIntoMemo();
+
+  { The last page repeats what to do now. Its own text sends people to the desktop icon,
+    which only starts the host, and that is running already. }
+  if (CurPageID = wpFinished) and WizardIsComponentSelected('ext') then
+  begin
+    WizardForm.FinishedLabel.Caption := NextSteps();
+    WizardForm.FinishedLabel.Height := WizardForm.FinishedPage.Height - WizardForm.FinishedLabel.Top;
+  end;
 end;
 
 function GetNotesRoot(Value: String): String;
@@ -359,6 +367,13 @@ begin
   end;
 end;
 
+{ An empty list still counts as a policy: the browser goes on saying that it is managed by an organization. }
+procedure RemoveEmptyPolicy(const Browser: String);
+begin
+  RegDeleteKeyIfEmpty(HKLM, Browser + '\ExtensionInstallForcelist');
+  RegDeleteKeyIfEmpty(HKLM, Browser);
+end;
+
 procedure RemoveFromAllBrowsers(const Id: String);
 begin
   RemoveForcelistEntry(HKLM, 'Software\Policies\Google\Chrome\ExtensionInstallForcelist', Id);
@@ -392,5 +407,8 @@ begin
     StopHost();
     RemoveFromAllBrowsers('{#ExtId}');
     RemoveFromAllBrowsers('{#RetiredExtId}');
+    RemoveEmptyPolicy('Software\Policies\Google\Chrome');
+    RemoveEmptyPolicy('Software\Policies\Microsoft\Edge');
+    RemoveEmptyPolicy('Software\Policies\BraveSoftware\Brave');
   end;
 end;

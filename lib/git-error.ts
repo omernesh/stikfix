@@ -67,6 +67,7 @@ const FROM_GIT: Array<[RegExp, string]> = [
 const FROM_HOST: Array<[prefix: string, addition: string]> = [
   ['this branch has no upstream', ''],
   ['the remote does not have this branch yet', ''],
+  ['this project has no remote repository yet', ''],
   ['the same note was changed on another computer too', ''],
   ['git is still busy', ''],
   ['Not synced:', ''],

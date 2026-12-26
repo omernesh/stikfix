@@ -19,7 +19,7 @@
  */
 
 import interact from 'interactjs';
-import { SFX_MSG } from '../../lib/types.js';
+import { SFX_GET_GIT_STATUS, SFX_MSG } from '../../lib/types.js';
 import type { AnnotationPayload } from '../../lib/types.js';
 import { tryOpenCard, closeCardState } from './card-state.js';
 import { captureTab, waitTwoRafs, cropToRect } from '../../lib/capture.js';
@@ -28,7 +28,8 @@ import { buildContextSummary } from '../../lib/element-context.js';
 import type { ElementContext } from '../../lib/types.js';
 import { enterMarqueeMode } from './marquee.js';
 import { enterDrawMode } from './draw.js';
-import { sendToasts } from '../../lib/send-toasts.js';
+import { sendToasts, type ShowToast } from '../../lib/send-toasts.js';
+import { syncFailure, type SyncStatus } from '../../lib/sync-result.js';
 import { mapSendOutcome } from '../../lib/error-toast.js';
 import type { SendOutcome } from '../../lib/error-toast.js';
 import { exceedsBodyCap } from '../../lib/payload-size.js';
@@ -47,6 +48,8 @@ interface AnnotationOkResponse {
   serial: string;
   /** Why the previous git sync failed, if it did — the note itself is saved. */
   syncError?: string;
+  /** This note's sync is under way, since this time. How it went, the host knows a little later. */
+  syncing?: number;
 }
 
 interface AnnotationErrResponse {
@@ -627,9 +630,11 @@ function _doSend(
           }
 
           if (resp.ok) {
-            const outcome: SendOutcome = { kind: 'ok', file: resp.file, serial: resp.serial, syncError: resp.syncError };
+            const later = resp.syncing && !resp.syncError?.startsWith('Not synced:');
+            const outcome: SendOutcome = { kind: 'ok', file: resp.file, serial: resp.serial, syncError: later ? undefined : resp.syncError };
             const spec = mapSendOutcome(outcome);
             toasts.saved(spec.message, spec.isError, spec.details);
+            if (later) void reportSync(tabId, resp, toasts.saved);
             forgetDraft(textarea);
             _doClose(onDismiss);
             // Phase 6: notify after-Send hook (pin re-fetch) — called AFTER dismiss
@@ -694,6 +699,17 @@ function _doSend(
   }
 
   sendOnce(true);
+}
+
+/** After the note was saved: say so if it does not reach the git remote. */
+async function reportSync(tabId: number, note: AnnotationOkResponse, show: ShowToast): Promise<void> {
+  const syncError = await syncFailure(async () => {
+    const resp = await chrome.runtime.sendMessage({ type: SFX_GET_GIT_STATUS, tabId });
+    return resp?.ok ? (resp.gitSyncStatus as SyncStatus | null) : null;
+  }, note.syncError, note.syncing);
+  if (!syncError) return;
+  const spec = mapSendOutcome({ kind: 'ok', file: note.file, serial: note.serial, syncError });
+  show(spec.message, spec.isError, spec.details);
 }
 
 // ---------------------------------------------------------------------------
@@ -1212,9 +1228,11 @@ function _doElementSend(
             }
 
             if (resp.ok) {
-              const outcome: SendOutcome = { kind: 'ok', file: resp.file, serial: resp.serial, syncError: resp.syncError };
+              const later = resp.syncing && !resp.syncError?.startsWith('Not synced:');
+              const outcome: SendOutcome = { kind: 'ok', file: resp.file, serial: resp.serial, syncError: later ? undefined : resp.syncError };
               const spec = mapSendOutcome(outcome);
               toasts.saved(spec.message, spec.isError, spec.details);
+              if (later) void reportSync(tabId, resp, toasts.saved);
               forgetDraft(textarea);
               _doClose(onDismiss);
               // Sticky-picker UX: re-arm pick mode after a successful element Send

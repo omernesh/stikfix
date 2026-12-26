@@ -117,19 +117,24 @@ status: unread</pre>
     </div>
     <div>
       <h3>With the Windows installer</h3>
-      <p>No Node.js needed. <a href="https://github.com/omernesh/stikfix/releases/latest">Download the latest installer</a> and run it. It asks for administrator rights. Pick <strong>Complete</strong>, then restart your browser.</p>
+      <p>No Node.js needed. Open the <a href="https://github.com/omernesh/stikfix/releases/latest">latest release</a>, click the file that starts with <strong>stikfix-setup</strong>, and run it.</p>
+      <p>The installer isn't signed, so you will see warnings. If your browser holds the file back, choose to keep it. When Windows says "Windows protected your PC", click <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
+      <p>Setup asks for administrator rights. You can leave all its settings as they are. Restart your browser when it is done.</p>
       <p>On most home PCs the browser won't add the extension by itself. Then do step 2, but pick <code>C:\Program Files\Stikfix\extension</code>.</p>
-      <p class="hint">The installer isn't signed, so Smart App Control in Windows may block it. Use the command instead.</p>
+      <p class="hint">No "Run anyway"? Then Smart App Control in Windows blocks the installer. Use the command instead.</p>
     </div>
   </div>
   <p class="try"><strong>Not using Claude Code?</strong> Both ways teach only Claude Code to read your notes. For Codex, Cursor and others, also paste the prompt from step 1. It adds what is missing.</p>
 </div></section>
 <section class="band" id="update"><div class="in">
-  <h2>Update</h2>
+  <h2>Update, sync and remove</h2>
   <div class="facts">
     <div><h3>Installed with the command</h3><p>Run the same command again. It also replaces the hosts that are running. If it can't, it says what to do. A note you are writing stays open, and the extension reloads itself once no note is open.</p></div>
-    <div><h3>Installed with the Windows installer</h3><p>When a new version is out, right-click the stikfix icon next to the clock and choose <strong>Update Stikfix</strong>. You don't have to uninstall anything. Only if you want to switch to the command, stop the host and uninstall stikfix in Windows first.</p></div>
+    <div><h3>Installed with the Windows installer</h3><p>When a new version is out, click the arrow <strong>^</strong> next to the clock, right-click the stikfix icon and choose <strong>Update Stikfix</strong>. You don't have to uninstall anything. Only if you want to switch to the command, stop the host and uninstall stikfix in Windows first.</p></div>
     <div><h3>Coming from 1.7.1 or older</h3><p>The extension has a new ID, so load it once by hand as described above. Your notes stay where they are.</p></div>
+    <div><h3>Sync with GitHub</h3><p>Your project needs a repository you can push to. After your first note, click stikfix and turn on "Sync notes to git". Each note is then pushed by itself. If that doesn't work, stikfix says why and what to do.</p></div>
+    <div><h3>On a second computer</h3><p>Install stikfix there too and clone your project. Open your app, enter Review Mode, click <strong>Choose folder</strong> and pick the clone. Your notes appear on the page. New ones come with <code>git pull</code>, or by themselves if you turn on "Fetch teammates' notes from git".</p></div>
+    <div><h3>Remove stikfix</h3><p>Installed with the command: run <code>npx --yes stikfix@latest uninstall</code>. Installed with the Windows installer: uninstall Stikfix in the Windows settings, under Apps. Then remove stikfix on your browser's extensions page. Your notes stay.</p></div>
     <div><h3>Where your notes go</h3><p>stikfix saves them as files on your computer. It has no account and no server. A coding agent that reads them sends their content, screenshots included, to its AI provider. "Sync notes to git", off by default, pushes them to your repository. stikfix also checks GitHub for new versions.</p></div>
   </div>
 </div></section>

@@ -33,8 +33,8 @@ describe('explainSyncError', () => {
 
   test("the host's own sentences are shown without details", () => {
     const own = [
-      'this branch has no upstream. Run "git push -u" once, then notes sync by themselves',
-      'the remote does not have this branch yet. Run "git push -u" once',
+      'the remote does not have this branch yet. Run "git push -u ${to} ${name}" once, then notes sync by themselves',
+      'this project has no remote repository yet. Create an empty one, for example on GitHub',
       'this branch and the remote share no history',
       'the same note was changed on another computer too. Run "git pull"; the next note then syncs both',
       'no branch is checked out',
@@ -48,6 +48,8 @@ describe('explainSyncError', () => {
       assert.equal(details, undefined);
       assert.match(text, /^[A-Z].*[^.]\.$/);
     }
+    // Hosts up to 1.11.0 said this; one of them may still be running.
+    assert.equal(explainSyncError('this branch has no upstream. Run "git push -u" once').details, undefined);
     assert.match(explainSyncError('Not synced: git sync is on for /a, but this note went to /b').text, /went to \/b\.$/);
   });
 

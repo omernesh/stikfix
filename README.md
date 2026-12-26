@@ -55,8 +55,9 @@ No cloud. No accounts. No sign-up. Everything stays on `127.0.0.1` — **your co
 
 1. Download the latest **`stikfix-setup-<version>.exe`** from the [latest release](https://github.com/omernesh/stikfix/releases/latest).
 2. Run it. It needs **administrator rights** — it writes a browser policy so the extension can install itself.
+   **Warnings:** the installer isn't signed. If your browser holds the file back, choose to keep it. When Windows says **"Windows protected your PC"**, click **More info**, then **Run anyway**.
    **Windows account without administrator rights:** the installer sets stikfix up for the administrator who approves it, not for you, and warns about that. Use the [developer path](#developer-path-macos-linux-or-from-source-on-windows) instead; it needs no administrator.
-   **Smart App Control:** our programs are not signed, so Windows will probably block the installer and `stikfix-host.exe` on PCs where Smart App Control is on. On those PCs, use the [developer path](#developer-path-macos-linux-or-from-source-on-windows), which runs on Node.js instead. See [code signing](docs/code-signing.md) for details and options.
+   **Smart App Control:** our programs are not signed, so Windows will probably block the installer and `stikfix-host.exe` on PCs where Smart App Control is on. There is no **Run anyway** then. On those PCs, use the [developer path](#developer-path-macos-linux-or-from-source-on-windows), which runs on Node.js instead. See [code signing](docs/code-signing.md) for details and options.
 3. Pick a setup type:
    - **Complete** — installs the host, force-installs the extension into every Chromium browser it finds (Chrome/Edge/Brave), sets the host to run on Windows login, and adds a desktop shortcut. No terminal needed.
    - **Custom** — pick components (the host; which browsers get the extension) and tasks (run-on-startup, desktop shortcut) individually, and choose your notes folder.
@@ -77,7 +78,7 @@ stikfix keeps itself current with **no reinstalling by hand**:
 - **Extension, loaded by hand** — the browser never updates these copies, but stikfix does: when newer files appear in the folder you loaded, it reloads itself. With the Windows installer that happens when you click the tray update; from source, after `git pull` and `npm run build`. The popup shows your version and tells you when a newer one is out. If the host was updated and the extension wasn't, the extension notices as soon as it talks to the host, and updates too. If the popup still shows the older version, restart the browser; a copy loaded by hand has to be loaded from the folder that the update writes to: `C:\Program Files\Stikfix\extension` with the Windows installer, `stikfix-extension` in your home folder with `npx`.
 - **Host** — checks GitHub for a newer release on startup and every ~6 hours. When one is available, the **system-tray icon** shows an *update available* balloon and an **Update Stikfix (vX.Y.Z)** item in its right-click menu. Click it and stikfix downloads the new installer, **verifies its SHA-256**, and runs it (one Windows permission prompt) to replace and restart the host — your notes folder and settings are preserved. If you set stikfix up with `npx`, it shows the command to run instead.
 
-The **system-tray icon** is also your at-a-glance host status: green when the host is running, and its menu lets you open the notes folder, stop the host, or apply a pending update.
+The **system-tray icon** is next to the clock. Windows usually hides it: click the arrow **^** there first. It is also your at-a-glance host status: green when the host is running, and its menu lets you open the notes folder, stop the host, or apply a pending update.
 
 > **On 1.7.1 or older?** Run the latest `stikfix-setup-<version>.exe` once, or click the update in the tray icon. The extension got a new ID, so the old one can't update itself. Your notes stay where they are; see the [changelog](CHANGELOG.md) for the few settings to set again.
 >
@@ -193,7 +194,7 @@ desktop, and your agent sees it there.
   commits, the notes are only committed; they go out with your next `git push`,
   and the popup says so.
 - **First push:** the branch must already exist on the remote. Run
-  `git push -u` once for a new branch; stikfix does not publish a branch for you.
+  `git push -u origin <branch>` once for a new branch; stikfix does not publish a branch for you.
 - **Multi-computer workflow:** capture notes on machine A → they're pushed
   automatically → `git pull` on machine B → your AI agent (via the
   `review-notes` skill) sees them. The skill also pulls before reading and
