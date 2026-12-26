@@ -74,6 +74,8 @@ function Uninstall-Stikfix {
   # The uninstaller continues in a copy of itself.
   foreach ($try in 1..30) { if (Test-Path "$app\unins000.exe") { Start-Sleep 1 } }
   foreach ($key in $policies) { Check "no stikfix entry in $key" (-not ((Get-Entries $key) -match "^($newId|$oldId);")) }
+  # Even an empty list makes the browser say that an organization manages it.
+  Check 'no empty policy is left for Edge' (-not (Test-Path 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'))
   Check 'the host is stopped' (-not (Get-Process stikfix-host -ErrorAction SilentlyContinue))
   Check 'the host program is gone' (-not (Test-Path "$app\stikfix-host.exe"))
   foreach ($dir in '.config\stikfix', '.local\share\stikfix', '.claude\skills\review-notes') {

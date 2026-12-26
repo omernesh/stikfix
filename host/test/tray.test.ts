@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { powershellEnv } from '../src/powershell-env.js';
 import { TRAY_PS1 } from '../src/tray.js';
 
 /** The body of the update item's click handler. */
@@ -44,6 +45,13 @@ describe('the update item in the tray menu', { skip: process.platform !== 'win32
     assert.doesNotMatch(installed, /npx/);
   });
 
+  // GitHub runs this from PowerShell 7, where it failed.
+  test('the check of the downloaded installer works, also when started from PowerShell 7', () => {
+    const script = '(Get-FileHash -Algorithm SHA256 -LiteralPath $env:WINDIR\\notepad.exe).Hash';
+    const hash = execFileSync('powershell.exe', ['-NoProfile', '-Command', script], { encoding: 'utf8', env: powershellEnv() });
+    assert.match(hash.trim(), /^[0-9A-F]{64}$/);
+  });
+
   test('the whole script is valid PowerShell', () => {
     const dir = mkdtempSync(join(tmpdir(), 'sfx-tray-'));
     try {
@@ -58,4 +66,8 @@ describe('the update item in the tray menu', { skip: process.platform !== 'win32
       rmSync(dir, { recursive: true, force: true });
     }
   });
+});
+
+test('powershell.exe does not get the module folders of another version', () => {
+  assert.deepEqual(powershellEnv({ PSModulePath: 'x', psmodulepath: 'y', PATH: 'z' }), { PATH: 'z' });
 });

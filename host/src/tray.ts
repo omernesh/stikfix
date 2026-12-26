@@ -23,6 +23,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
+import { powershellEnv } from './powershell-env.js';
 
 export interface TrayOptions {
   port: number;
@@ -359,6 +360,7 @@ export function startTray(opts: TrayOptions): ChildProcess | null {
         // Not detached: we want it to be a child the host can kill on exit.
         windowsHide: true,
         stdio: 'ignore',
+        env: powershellEnv(),
       },
     );
 
