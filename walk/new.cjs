@@ -18,7 +18,7 @@ const ui = (op, o = {}) => new Promise((res, rej) => {
   ps.stdin.write(JSON.stringify({ op, ...o }) + '\n');
 });
 let n = 0; const shot = async (name) => { const f = `${String(++n).padStart(2, '0')}-${name}.png`; await ui('shot', { path: path.join(out, f) }); log('   shot', f); };
-async function step(name, fn) { log(`\n## ${name}`); const t = Date.now(); try { await Promise.race([fn(), sleep(150000).then(() => { throw Error('step took over 150 s'); })]); log('   took', Math.round((Date.now() - t) / 1000), 's'); } catch (e) { log('   PROBLEM', e.message.split('\n')[0]); await shot('problem').catch(() => {}); } }
+async function step(name, fn) { log(`\n## ${name}`); const t = Date.now(); try { await Promise.race([fn(), sleep(200000).then(() => { throw Error('step took over 200 s'); })]); log('   took', Math.round((Date.now() - t) / 1000), 's'); } catch (e) { log('   PROBLEM', e.message.split('\n')[0]); await shot('problem').catch(() => {}); } }
 const HOME = process.env.USERPROFILE, DESK = HOME + '\\Desktop', PF = process.env.ProgramFiles, UD = HOME + '\\walk-profile';
 const page1 = (t, c) => `<!doctype html><title>${t}</title><style>body{font:18px sans-serif;margin:40px;background:${c}}nav a{margin-right:20px}.card{border:1px solid #bbb;padding:20px;margin:20px 0;width:420px;background:#fff}button{padding:10px 18px}</style><nav><a href="/">Home</a><a href="/about">About</a></nav><h1>${t}</h1><div class=card><h2>Blue mug</h2><p>12.50</p><button id=buy>Add to cart</button></div>`;
 const serve = (p, t, c) => http.createServer((q, s) => { s.setHeader('content-type', 'text/html'); s.end(page1(t, c)); }).listen(p);
@@ -87,7 +87,7 @@ async function loadExt() {
   await ui('keys', { keys: PF.replace(/[()]/g, '{$&}') + '\\Stikfix\\extension' }); await sleep(800);
   await ui('click', { name: 'Select Folder', role: 'Button' }); await sleep(5000); await shot('after-load'); log('   tabs:', ctx.pages().map((x) => x.url()).join(' , '));
 }
-const send = async (p, text, tag) => { await p.bringToFront(); await newNote(p, text); await p.locator('#sfx-card-send').click(); const seen = []; for (let i = 0; i < 14; i++) { await sleep(1000); const t = await toasts(p); if (t && t !== seen.at(-1)?.t) { seen.push({ i: i + 1, t }); if (i) await shot(tag); } } log('   says:', seen.map((x) => x.i + 's ' + x.t).join('\n         ')); };
+const send = async (p, text, tag, secs = 14) => { await p.bringToFront(); await newNote(p, text); await p.locator('#sfx-card-send').click(); const seen = []; for (let i = 0; i < secs; i++) { await sleep(1000); const t = await toasts(p); if (t && t.slice(0, 330) !== seen.at(-1)?.t) { seen.push({ i: i + 1, t: t.slice(0, 330) }); if (i) await shot(tag); } } log('   says:', seen.map((x) => x.i + 's ' + x.t).join('\n         ')); };
 
 async function journey() {
   const step0 = step; const stepX = (n, f) => (/website|with Edge/.test(n) ? null : step0(n, f));
@@ -133,7 +133,7 @@ async function journey() {
   });
   await step('A GitHub remote, not signed in, as after git clone', async () => {
     const c = HOME + '\\ghclone'; log('   ', sh(`git clone --depth 5 https://github.com/omernesh/stikfix.git "${c}"`)); fs.cpSync(c + '\\.git', app + '\\.git', { recursive: true, force: true }); 
-    const t = Date.now(); await send(p1, 'Fifth note', 'sync-not-signed-in'); await sleep(8000); await shot('sign-in-window'); log('   windows:', await ui('wins')); log('   sign-in:', (await all('GitHub|Credential|Connect|sign')).replace(/\n/g, ' ; ').slice(0, 500)); await popupSays('popup-not-signed-in'); await ui('keys', { keys: '{ESC}' });
+    const t = Date.now(); await send(p1, 'Fifth note', 'sync-not-signed-in', 65); await sleep(8000); await shot('sign-in-window'); log('   windows:', await ui('wins')); log('   sign-in:', (await all('GitHub|Credential|Connect|sign')).replace(/\n/g, ' ; ').slice(0, 500)); await popupSays('popup-not-signed-in'); await ui('keys', { keys: '{ESC}' });
     sh('taskkill /F /IM git-credential-manager.exe'); await sleep(4000); await popupSays('popup-sign-in-closed'); await ui('keys', { keys: '{ESC}' });
   });
   const remote = HOME + '\\remote.git', two = DESK + '\\myapp-pc2';
@@ -176,11 +176,12 @@ async function npx() {
   await step('Uninstall', async () => { log(run('latest', 'uninstall')); await shot('uninstalled'); log(sh('curl -s http://127.0.0.1:39240/status'), fs.readdirSync(HOME).join(' '), '|', fs.readdirSync(DESK).join(' ')); });
 }
 async function uninstall(app) {
+  log('   chrome policy before:', sh('reg query HKLM\\SOFTWARE\\Policies\\Google /s'));
   await step('Uninstall from the Windows settings', async () => {
     spawn('explorer.exe', ['ms-settings:appsfeatures'], { detached: true, stdio: 'ignore' }); await sleep(8000); await shot('settings-apps'); log('   entry:', (await all('Settings')).split('\n').filter((x) => /stikfix/i.test(x)).join(' ; ')); sh('taskkill /F /IM SystemSettings.exe');
     spawn(PF + '\\Stikfix\\unins000.exe', [], { detached: true, stdio: 'ignore' }); await sleep(3000); await shot('uninstall-ask'); await ui('click', { name: 'Yes', role: 'Button' }); await sleep(8000); await shot('uninstall-done');
     await ui('click', { name: 'OK', role: 'Button', wait: 5 }).catch(() => {}); await sleep(1500);
-    log('   Program Files:', fs.existsSync(PF + '\\Stikfix') ? fs.readdirSync(PF + '\\Stikfix').join(' ') : 'gone'); log('   notes:', notesIn(app).length); log('   documents:', fs.readdirSync(HOME + '\\Documents').join(' ')); log('   skill:', fs.existsSync(HOME + '\\.claude\\skills\\review-notes\\SKILL.md')); log('   .local:', sh('dir /s /b "%USERPROFILE%\\.local\\share\\stikfix"')); log('   desktop:', fs.readdirSync(DESK).join(' '), '| public:', fs.readdirSync('C:\\Users\\Public\\Desktop').join(' '));
+    log('   chrome policy after:', sh('reg query HKLM\\SOFTWARE\\Policies\\Google /s')); log('   Program Files:', fs.existsSync(PF + '\\Stikfix') ? fs.readdirSync(PF + '\\Stikfix').join(' ') : 'gone'); log('   notes:', notesIn(app).length); log('   documents:', fs.readdirSync(HOME + '\\Documents').join(' ')); log('   skill:', fs.existsSync(HOME + '\\.claude\\skills\\review-notes\\SKILL.md')); log('   .local:', sh('dir /s /b "%USERPROFILE%\\.local\\share\\stikfix"')); log('   desktop:', fs.readdirSync(DESK).join(' '), '| public:', fs.readdirSync('C:\\Users\\Public\\Desktop').join(' '));
     await openPopup(); await shot('popup-after-uninstall'); await ui('keys', { keys: '{ESC}' }); await closeChrome(); await openChrome(); await ctx.pages()[0].goto('chrome://extensions'); await sleep(3000); await shot('extensions-after-uninstall');
   });
 }
