@@ -107,6 +107,9 @@ describe('stikfix-host server integration', () => {
 
     // T-02-info-status: token must NOT appear in /status response
     assert.equal(body['token'], undefined);
+
+    // The popup names the way to update that fits: not from the installer here.
+    assert.equal((body['update'] as Record<string, unknown>)['installed'], false);
   });
 
   // -------------------------------------------------------------------------

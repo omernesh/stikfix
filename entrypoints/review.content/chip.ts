@@ -21,6 +21,8 @@ import type { HostEntry, RecentProject, MsgListRecentResponse } from '../../lib/
 import { basenameOf } from '../../lib/path-utils.js';
 import { enterPickMode, exitPickMode, pickedByKeyboard } from './picker.js';
 import { say } from './focus.js';
+import { setNoFolder } from './hint.js';
+import { refreshPanel } from './panel.js';
 import { sfxPrefs } from '../../lib/storage.js';
 
 // ---------------------------------------------------------------------------
@@ -352,6 +354,14 @@ export function refreshChipRoute(container: HTMLElement): void {
   if (fn) fn();
 }
 
+/** Red dot while the notes can't be read, with the reason as its tooltip; null when all is well. */
+export function setChipProblem(container: HTMLElement, problem: string | null): void {
+  const dot = container.querySelector<HTMLElement>('.sfx-status-dot');
+  if (!dot) return;
+  dot.classList.toggle('sfx-dot-offline', problem !== null);
+  dot.title = problem ?? '';
+}
+
 // ---------------------------------------------------------------------------
 // teardownChip — called from index.ts onRemove
 // ---------------------------------------------------------------------------
@@ -396,7 +406,8 @@ function renderRoutedLabel(
   // textContent only — no innerHTML (Pattern 9)
   // Only the name fits; the path is in the tooltip.
   label.textContent = host.displayName ?? host.name;
-  dot.classList.remove('sfx-dot-error');
+  dot.classList.remove('sfx-dot-error', 'sfx-dot-idle');
+  if (setNoFolder(false)) refreshPanel();
 
   // D-09: .onclick = assignment (idempotent — prevents stacking on re-renders)
   // Pass host.name so the dropdown pre-selects the current host (Feature 5b).
@@ -447,6 +458,10 @@ function renderDropdown(
   for (const attribute of ['role', 'tabindex', 'aria-label']) label.removeAttribute(attribute);
   label.style.cursor = '';
   label.title = '';
+  if (!currentHostName) {
+    dot.classList.add('sfx-dot-idle');
+    if (setNoFolder(true)) refreshPanel();
+  }
 
   // A second click on the label, or a new address in a web app, renders this again.
   chip.querySelector('.sfx-chip-dropdown')?.remove();

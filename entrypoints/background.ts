@@ -1594,16 +1594,18 @@ async function reviveReviewTabs(): Promise<void> {
  * For the popup: the newest version a host has heard of, and the newest host itself,
  * each only if it is newer than this extension.
  */
-async function handleGetUpdate(): Promise<{ ok: true; newer: string | null; newerHost: string | null }> {
+async function handleGetUpdate(): Promise<{ ok: true; newer: string | null; newerHost: string | null; installed?: boolean }> {
   updateMonitor.check().catch(console.error);
   const version = chrome.runtime.getManifest().version;
   const hosts = Object.values(await sfxRegistry.getValue());
   const newest = (versions: (string | undefined)[]) =>
     versions.reduce<string | null>((best, v) => (v && isNewer(v, best ?? version) ? v : best), null);
+  const newer = newest(hosts.map((host) => host.latestVersion));
   return {
     ok: true,
-    newer: newest(hosts.map((host) => host.latestVersion)),
+    newer,
     newerHost: newest(hosts.map((host) => host.version)),
+    installed: hosts.find((host) => host.latestVersion === newer)?.installed,
   };
 }
 

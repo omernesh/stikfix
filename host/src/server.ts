@@ -180,7 +180,7 @@ async function handleStatus(res: http.ServerResponse, cfg: Config): Promise<void
     privateFilesWarning: await privateFilesWarning(cfg.root),
     // Host auto-update surface (public, non-secret): whether a newer release is
     // available and where to get it. Consumed by the tray for 1-click apply.
-    update: getUpdateState(),
+    update: { ...getUpdateState(), installed: cfg.installed === true },
   });
 }
 

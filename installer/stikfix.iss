@@ -98,7 +98,7 @@ Filename: "{app}\stikfix-host.exe"; Parameters: "uninstall"; Flags: runhidden; R
 
 [Messages]
 ; The last box of the uninstaller. A hand-loaded extension is out of its reach.
-UninstalledAll=%1 was successfully removed from your computer.%n%nIf you loaded the extension by hand, also remove it on the extensions page of your browser.
+UninstalledAll=%1 was successfully removed from your computer.%n%nIf you loaded the extension by hand, also remove it on the extensions page of your browser.%n%nThen restart your browser. Until then the Stikfix icon can still be there, but it does not work any more.
 
 [Code]
 var

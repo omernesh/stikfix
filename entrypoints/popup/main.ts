@@ -23,6 +23,7 @@ import { explainFetchError, explainSyncError } from '../../lib/git-error.js';
 import { gitSyncEnabled, withGitSync } from '../../lib/git-sync-prefs.js';
 import { hostRoot, samePath } from '../../lib/host-match.js';
 import { connectHelp, startFailedHelp, type ConnectHelp, type ConnectState } from '../../lib/connect-help.js';
+import { updateHelp } from '../../lib/update-help.js';
 import { enterReviewError, pageProblem } from '../../lib/page-help.js';
 
 // ---------------------------------------------------------------------------
@@ -315,7 +316,7 @@ async function doQuickConnect(
 // Routing line
 // ---------------------------------------------------------------------------
 
-const NO_FOLDER = 'This site has no project folder yet. stikfix asks for one with your first note.';
+const NO_FOLDER = 'This site has no project folder yet. stikfix asks for one with your first note. If you already have notes for it, choose their folder in Review Mode.';
 
 async function renderRoutingLine(): Promise<void> {
   routingLineEl.textContent = 'Checking this page…';
@@ -510,6 +511,9 @@ type GitStatusProbeResponse =
   | { ok: false; error: string }
   | null;
 
+const NO_REPO =
+  'There is no git repository in this project\'s folder, so notes can\'t be synced. To use this, run "git init" there and add a remote, or choose a folder that is in a repository.';
+
 async function probeGitStatus(project: ActiveProject): Promise<void> {
   let resp: GitStatusProbeResponse = null;
   try {
@@ -526,7 +530,7 @@ async function probeGitStatus(project: ActiveProject): Promise<void> {
 
   if (resp.gitRepo === false) {
     gitsyncCheckbox.disabled = fetchCheckbox.disabled = true;
-    showGitSyncHint("This project isn't a git repo", false);
+    showGitSyncHint(NO_REPO, false);
     return;
   }
 
@@ -774,7 +778,7 @@ async function renderVersion(): Promise<void> {
   versionEl.textContent = `Version ${chrome.runtime.getManifest().version}`;
   const resp = (await chrome.runtime
     .sendMessage({ type: SFX_MSG.GET_UPDATE })
-    .catch(() => undefined)) as { newer?: string | null; newerHost?: string | null } | undefined;
+    .catch(() => undefined)) as { newer?: string | null; newerHost?: string | null; installed?: boolean } | undefined;
   if (resp?.newerHost) {
     versionEl.append(
       `. The host is already on ${resp.newerHost}. The extension follows by itself once no note is open. If it doesn't, restart the browser or `,
@@ -788,13 +792,16 @@ async function renderVersion(): Promise<void> {
     return;
   }
   if (!resp?.newer) return;
+  const help = updateHelp(resp.installed);
   versionEl.append(
     ' · ',
     el('a', {
-      href: 'https://github.com/omernesh/stikfix#staying-up-to-date',
+      href: 'https://github.com/omernesh/stikfix/releases/latest',
       target: '_blank',
       textContent: `${resp.newer} is out`,
     }),
+    el('p', { textContent: help.text }),
+    ...(help.command ? [el('code', { textContent: help.command })] : []),
   );
 }
 

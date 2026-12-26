@@ -11,7 +11,7 @@
 
 import './styles.css'; // MUST be top-level for cssInjectionMode:'ui' to pick it up
 
-import { mountChip, teardownChip, getTabId, refreshChipRoute } from './chip.js';
+import { mountChip, teardownChip, getTabId, refreshChipRoute, setChipProblem } from './chip.js';
 import { mountFab } from './fab.js';
 import { mountHint, removeHint } from './hint.js';
 import { openCard, closeCard, moveDraftHere, openElementCard } from './card.js';
@@ -220,7 +220,7 @@ export default defineContentScript({
               );
               refreshChipRoute(container);
               refreshPanel();
-            });
+            }, (problem) => setChipProblem(container, problem));
 
             // SPA navigation re-scope: pins + chip route are URL-scoped, but an
             // in-page nav does not reload the document, so without this the prior
