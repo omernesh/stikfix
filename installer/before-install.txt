@@ -1,7 +1,7 @@
 What this setup changes on your PC
 
 - Installs the Stikfix host, a small program that saves your notes as files. It only accepts connections from this PC.
-- Adds a browser policy for Chrome, Edge and Brave, for the ones you select. The policy makes the browser install the Stikfix extension and keep it updated. The browser will then say that it is managed by your organization, and the extension can't be removed from inside the browser.
+- Adds a browser policy for Chrome, Edge and Brave, for the ones you select. The policy makes the browser install the Stikfix extension and keep it updated. On PCs managed by a company, the browser then says that it is managed by your organization, and the extension can't be removed from inside the browser. On most home PCs, Chrome and Edge ignore the policy: you load the extension once by hand, and can remove it like any other. The last page of this setup says how.
 - Registers the host with those browsers for your Windows account.
 - If you leave the options selected: starts the host when you sign in, adds a desktop shortcut, and installs a skill for Claude Code in your user folder.
 

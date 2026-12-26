@@ -30,6 +30,8 @@ export interface HostEntry {
   version?: string;
   /** Newest published stikfix version the host knows of. */
   latestVersion?: string;
+  /** Set up by the Windows installer. Absent when the host is too old to say. */
+  installed?: boolean;
   /**
    * Display-only label. Set when a folder-mapped origin is served by another
    * project's host, so the UI names the folder rather than that host.
@@ -142,6 +144,8 @@ export const SFX_GET_SCREENSHOT    = 'SFX_GET_SCREENSHOT'    as const;
 // constants; they MUST NOT live in background.ts (would drag SW registrations
 // into the popup/content bundles).
 export const SFX_LIST_RECENT = 'SFX_LIST_RECENT' as const;
+/** How git sync goes for the project of a tab. */
+export const SFX_GET_GIT_STATUS = 'SFX_GET_GIT_STATUS' as const;
 export const SFX_START_HOST  = 'SFX_START_HOST'  as const;
 
 export interface MsgListAnnotations {

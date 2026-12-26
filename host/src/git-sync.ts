@@ -152,7 +152,9 @@ export function getLastGitSyncStatus(root: string | null = lastRoot): GitSyncSta
 export async function checkGitSyncStatus(root: string, notesDir?: string): Promise<GitSyncStatus | null> {
   const where = unpushedIn.get(root);
   if (where && !(await where.repo.hasUnpushedNotes(where.branch)) && unpushedIn.get(root) === where) {
-    record(root, { ok: true });
+    // Keeps its time: this is about the notes from then. The next note may be on its way right now.
+    statusByRoot.set(root, { ok: true, at: statusByRoot.get(root)?.at ?? 0 });
+    unpushedIn.delete(root);
   }
   const last = getLastGitSyncStatus(root);
   if (last || !notesDir || !existsSync(notesDir) || !(await isGitRepo(root))) return last;
@@ -261,12 +263,22 @@ class Repo {
     return ['--', ':/', `:(top,exclude,literal)${this.notes}`];
   }
 
+  /** What to do about a branch the remote does not have. A bare "git push -u" fails then, so name both. */
+  async firstPush(branch: string, remote?: string): Promise<string> {
+    const name = branch.replace(/^refs\/heads\//, '');
+    const remotes = ((await this.ask(['remote'])) ?? '').split(/\r?\n/).filter(Boolean);
+    const to = remote ?? (remotes.includes('origin') ? 'origin' : remotes[0]);
+    if (!to) {
+      return 'this project has no remote repository yet. Create an empty one, for example on GitHub. ' +
+        `Then run "git remote add origin <its address>" and "git push -u origin ${name}" once`;
+    }
+    return `the remote does not have this branch yet. Run "git push -u ${to} ${name}" once, then notes sync by themselves`;
+  }
+
   async pushTarget(branch: string): Promise<PushTarget> {
     const format = ['push:remotename', 'push', 'upstream', 'upstream:remoteref'].map((f) => `%(${f})`).join('%00');
     const [remote, push, upstream, upstreamRef] = (await this.git(['for-each-ref', `--format=${format}`, branch])).split('\0');
-    if (!remote || !push) {
-      throw new Error('this branch has no upstream. Run "git push -u" once, then notes sync by themselves');
-    }
+    if (!remote || !push) throw new Error(await this.firstPush(branch));
     return { remote, tracking: push, ref: push === upstream ? upstreamRef : branch };
   }
 }
@@ -290,7 +302,7 @@ async function publishNotes(repo: Repo, branch: string): Promise<'published' | '
 
   for (let attempt = 0; ; attempt++) {
     const remoteHead = await repo.ask(['rev-parse', '--verify', '-q', `${target.tracking}^{commit}`]);
-    if (!remoteHead) throw new Error('the remote does not have this branch yet. Run "git push -u" once');
+    if (!remoteHead) throw new Error(await repo.firstPush(branch, target.remote));
     const base = (await repo.ask(['merge-base', remoteHead, head]))?.split('\n')[0];
     if (!base) throw new Error('this branch and the remote share no history');
 

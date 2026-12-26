@@ -562,6 +562,7 @@ body {
   color: #f87171;
 }
 
+#sfx-version code,
 #sfx-pairing-status code {
   display: block;
   margin-top: 6px;
@@ -680,4 +681,9 @@ body {
 
 #sfx-version a {
   color: #fbbf24;
+}
+
+#sfx-version p {
+  margin: 4px 0 0;
+  line-height: 1.4;
 }

@@ -92,4 +92,6 @@ export interface Config {
   token: string;
   /** CLI/machine default for git-sync (--git-sync / STIKFIX_GIT_SYNC). Default false. */
   gitSync: boolean;
+  /** Set up by the Windows installer, so the tray icon updates it. */
+  installed?: boolean;
 }

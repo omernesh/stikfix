@@ -16,6 +16,7 @@ import { getActiveScope } from './panel.js';
 let _intervalId: ReturnType<typeof setInterval> | null = null;
 let _tabId: number | null = null;
 let _onChange: (() => void) | null = null;
+let _onProblem: ((problem: string | null) => void) | null = null;
 let _lastSig: string | null = null;            // null = no baseline yet
 let _lastScope: 'all' | undefined = undefined; // scope the baseline was taken at
 let _visibilityListener: (() => void) | null = null;
@@ -52,17 +53,26 @@ function _tick(): void {
   // "All pages" mode, poll project-wide so a change to a note on another page
   // still triggers a refresh. Otherwise poll the current page only.
   const scope = getActiveScope();
+  const onProblem = _onProblem;
+
+  // Removed or updated while the page was open: this script can't reach the extension any more.
+  if (!chrome.runtime?.id) {
+    onProblem?.('stikfix was removed or updated. Reload this page.');
+    stopPinPolling();
+    return;
+  }
 
   chrome.runtime.sendMessage(
     { type: SFX_LIST_ANNOTATIONS, tabId, scope },
     (resp: unknown) => {
       // Guard: extension context gone or no response
       if (chrome.runtime.lastError) return;
-      if (
-        resp == null ||
-        typeof resp !== 'object' ||
-        !(resp as Record<string, unknown>).ok
-      ) return;
+      if (resp == null || typeof resp !== 'object' || _onProblem !== onProblem) return;
+      if (!(resp as Record<string, unknown>).ok) {
+        onProblem?.(String((resp as { error?: unknown }).error ?? 'The stikfix host did not answer.'));
+        return;
+      }
+      onProblem?.(null);
 
       const r = resp as { ok: true; pins: PinSig[] };
       const pins: PinSig[] = Array.isArray(r.pins) ? r.pins : [];
@@ -97,12 +107,15 @@ function _tick(): void {
 export function startPinPolling(
   tabId: number,
   onChange: () => void,
+  /** Called after every poll: why the notes can't be read, or null. */
+  onProblem: (problem: string | null) => void,
   intervalMs = 4000
 ): void {
   stopPinPolling(); // idempotent: clear any prior state first
 
   _tabId = tabId;
   _onChange = onChange;
+  _onProblem = onProblem;
   _lastSig = null;  // reset baseline — first successful tick sets it
   _lastScope = undefined;
 
@@ -138,6 +151,7 @@ export function stopPinPolling(): void {
   }
   _tabId = null;
   _onChange = null;
+  _onProblem = null;
   _lastSig = null;
   _lastScope = undefined;
 }

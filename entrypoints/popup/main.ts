@@ -16,13 +16,14 @@
  * This file MUST NOT fetch 127.0.0.1/localhost — all HTTP is the SW's job.
  */
 
-import { SFX_MSG, SFX_LIST_RECENT, SFX_START_HOST, isLaunchable } from '../../lib/types.js';
+import { SFX_MSG, SFX_GET_GIT_STATUS, SFX_LIST_RECENT, SFX_START_HOST, isLaunchable } from '../../lib/types.js';
 import type { HostEntry, MsgPairNative, MsgListRecent, MsgStartHost, RecentProject, MsgListRecentResponse } from '../../lib/types.js';
-import { sfxPrefs, loadGitSync } from '../../lib/storage.js';
+import { sfxOriginMap, sfxPrefs, loadGitSync } from '../../lib/storage.js';
 import { explainFetchError, explainSyncError } from '../../lib/git-error.js';
 import { gitSyncEnabled, withGitSync } from '../../lib/git-sync-prefs.js';
-import { hostRoot } from '../../lib/host-match.js';
+import { hostRoot, samePath } from '../../lib/host-match.js';
 import { connectHelp, startFailedHelp, type ConnectHelp, type ConnectState } from '../../lib/connect-help.js';
+import { updateHelp } from '../../lib/update-help.js';
 import { enterReviewError, pageProblem } from '../../lib/page-help.js';
 
 // ---------------------------------------------------------------------------
@@ -183,11 +184,15 @@ async function renderRecent(): Promise<void> {
     return;
   }
 
+  // A running host also writes the notes of sites that were given another folder.
+  const served = connect?.connected.length ? Object.values(await sfxOriginMap.getValue().catch(() => ({}))) : [];
+
   // Clear and rebuild the list
   recentListEl.replaceChildren();
 
   for (const project of recent) {
-    const isLive = connect?.connected.includes(project.name) ?? false;
+    const ownHost = connect?.connected.includes(project.name) ?? false;
+    const isLive = ownHost || served.some((folder) => samePath(folder, project.root));
     const launchable = isLaunchable(project);
     const displayPath = project.notesDir || project.root || '';
 
@@ -233,7 +238,7 @@ async function renderRecent(): Promise<void> {
     row.appendChild(infoCol);
 
     // Quick-connect click handler (only when root is available)
-    if (isLaunchable(project)) {
+    if (isLaunchable(project) && (ownHost || !isLive)) {
       const launchableProject = project; // narrowed: RecentProject & { root: string }
       row.addEventListener('click', () => {
         void doQuickConnect(row, dot, infoCol, launchableProject);
@@ -311,7 +316,7 @@ async function doQuickConnect(
 // Routing line
 // ---------------------------------------------------------------------------
 
-const NO_FOLDER = 'This site has no project folder yet. stikfix asks for one with your first note.';
+const NO_FOLDER = 'This site has no project folder yet. stikfix asks for one with your first note. If you already have notes for it, choose their folder in Review Mode.';
 
 async function renderRoutingLine(): Promise<void> {
   routingLineEl.textContent = 'Checking this page…';
@@ -464,7 +469,6 @@ hintsCheckbox.addEventListener('change', () => {
 // it and setActiveProject() keeps the checkbox and its hint in step.
 // ---------------------------------------------------------------------------
 
-const SFX_GET_GIT_STATUS = 'SFX_GET_GIT_STATUS';
 
 interface ActiveProject {
   tabId: number;
@@ -507,6 +511,9 @@ type GitStatusProbeResponse =
   | { ok: false; error: string }
   | null;
 
+const NO_REPO =
+  'There is no git repository in this project\'s folder, so notes can\'t be synced. To use this, run "git init" there and add a remote, or choose a folder that is in a repository.';
+
 async function probeGitStatus(project: ActiveProject): Promise<void> {
   let resp: GitStatusProbeResponse = null;
   try {
@@ -523,7 +530,7 @@ async function probeGitStatus(project: ActiveProject): Promise<void> {
 
   if (resp.gitRepo === false) {
     gitsyncCheckbox.disabled = fetchCheckbox.disabled = true;
-    showGitSyncHint("This project isn't a git repo", false);
+    showGitSyncHint(NO_REPO, false);
     return;
   }
 
@@ -771,7 +778,7 @@ async function renderVersion(): Promise<void> {
   versionEl.textContent = `Version ${chrome.runtime.getManifest().version}`;
   const resp = (await chrome.runtime
     .sendMessage({ type: SFX_MSG.GET_UPDATE })
-    .catch(() => undefined)) as { newer?: string | null; newerHost?: string | null } | undefined;
+    .catch(() => undefined)) as { newer?: string | null; newerHost?: string | null; installed?: boolean } | undefined;
   if (resp?.newerHost) {
     versionEl.append(
       `. The host is already on ${resp.newerHost}. The extension follows by itself once no note is open. If it doesn't, restart the browser or `,
@@ -785,13 +792,16 @@ async function renderVersion(): Promise<void> {
     return;
   }
   if (!resp?.newer) return;
+  const help = updateHelp(resp.installed);
   versionEl.append(
     ' · ',
     el('a', {
-      href: 'https://github.com/omernesh/stikfix#staying-up-to-date',
+      href: 'https://github.com/omernesh/stikfix/releases/latest',
       target: '_blank',
       textContent: `${resp.newer} is out`,
     }),
+    el('p', { textContent: help.text }),
+    ...(help.command ? [el('code', { textContent: help.command })] : []),
   );
 }
 

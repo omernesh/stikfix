@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Problems with "Update Stikfix" in the tray menu are now shown in a window** that says what to do. Until now they were only Windows notifications, which nobody sees while "Do not disturb" is on.
+- The dot in the toolbar on the page was always green. It is now red while the host can't be reached, for example after stikfix was stopped or removed, and grey while the site has no folder. Point at the red dot to see why.
+
+### Changed
+
+- When a new version is out, the popup now says how to install it, and the link opens the download.
+- On a site without a folder, such as on a second computer, the page now says that notes you already have appear once you choose their folder.
+- For a project without a git repository, the popup now says what to do before notes can be synced.
+- The Windows installer says beforehand that on most home PCs you load the extension yourself and can remove it like any other. The uninstaller says to restart the browser.
+
+## [1.12.0] - 2026-12-26
+
+### Updating
+- As with 1.10.0: click the update in the tray icon, or run `npx --yes stikfix@latest init`. Your notes, folders and settings stay as they are.
+
+### Fixed
+
+- **"Sync notes to git" named a command that does not work.** For a new branch it said `git push -u`, which git refuses. It now names the whole command, for example `git push -u origin main`. Without a remote repository it says how to add one.
+- **The page now tells you right away when a note does not reach the remote.** Until now the first failure was not shown until your next note, and a problem you had already solved was shown once more.
+- **"Update Stikfix" in the tray menu did nothing** when stikfix had been started from PowerShell 7. The check of the downloaded installer could not run then. If this happens with your current version, start stikfix from its desktop icon, or run the new installer yourself.
+- On Windows, `npx --yes stikfix@latest init` could seem to hang when a coding agent ran it to update a running host. The update was done, but the agent went on waiting.
+- After uninstalling with the Windows installer, Chrome and Edge could still say "managed by your organization", because an empty policy was left behind.
+- The popup showed a project as stopped although its notes were being saved.
+
+### Changed
+
+- The Windows installer: the last page now says how to get the extension. The page for the notes folder says that this is only the default, and that stikfix asks for each project's folder later.
+- The website, the README and the guide now explain the Windows warnings for the unsigned installer, and where Windows hides the stikfix icon. The website also has steps for GitHub, a second computer and removing stikfix.
+
 ## [1.11.0] - 2026-12-25
 
 ### Updating

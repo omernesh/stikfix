@@ -113,6 +113,12 @@
   flex-shrink: 0;
 }
 
+/* No folder chosen yet: nothing is connected. */
+.sfx-status-dot.sfx-dot-idle {
+  background: #9ca3af;
+}
+
+.sfx-status-dot.sfx-dot-offline,
 .sfx-status-dot.sfx-dot-error {
   background: #ef4444;
 }
@@ -1319,7 +1325,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  max-width: calc(100vw - 32px);
+  max-width: min(440px, calc(100vw - 32px));
   padding: 8px 12px;
   border-radius: 10px;
   background: var(--sfx-pill-accent);

@@ -17,7 +17,7 @@
  */
 
 import type { DraftTabs } from '../lib/drafts.js';
-import { SFX_MSG, SFX_SET_ROUTE, SFX_GET_TAB_ID, SFX_DRAFT_TABS, SFX_CAPTURE_TAB, SFX_LIST_ANNOTATIONS, SFX_EDIT_ANNOTATION, SFX_DELETE_ANNOTATION, SFX_GET_SCREENSHOT, SFX_LIST_RECENT, SFX_START_HOST } from '../lib/types.js';
+import { SFX_MSG, SFX_SET_ROUTE, SFX_GET_GIT_STATUS, SFX_GET_TAB_ID, SFX_DRAFT_TABS, SFX_CAPTURE_TAB, SFX_LIST_ANNOTATIONS, SFX_EDIT_ANNOTATION, SFX_DELETE_ANNOTATION, SFX_GET_SCREENSHOT, SFX_LIST_RECENT, SFX_START_HOST } from '../lib/types.js';
 import type {
   SfxMessage,
   SfxResponse,
@@ -68,7 +68,7 @@ type RouteResponse =
   | ({ ok: false; error: string; reason?: 'unmapped'; origin?: string });
 
 type AnnotationResponse =
-  | ({ ok: true; file: string; serial: string; syncError?: string })
+  | ({ ok: true; file: string; serial: string; syncError?: string; syncing?: number })
   // D-04: structured discriminator so the content script can open the folder
   // dialog (PICK_FOLDER) and retry once when an origin has no mapping at all.
   | ({ ok: false; error?: string; reason?: 'needs-folder'; origin?: string });
@@ -521,11 +521,13 @@ async function handleSendAnnotation(
   // to, never about the host. Omitted entirely when off.
   const gitSync = await loadGitSync();
   const project = targetDir ?? hostRoot(host);
-  if (gitSyncEnabled(gitSync, project)) {
+  const syncing = gitSyncEnabled(gitSync, project);
+  if (syncing) {
     sendBody = { ...(sendBody as Record<string, unknown>), gitSync: true, gitSyncFolder: project };
   }
 
   const requestBody = JSON.stringify(sendBody);
+  const sentAt = Date.now();
 
   let resp: Response;
   try {
@@ -558,7 +560,7 @@ async function handleSendAnnotation(
     const { file, serial, syncError } = body as { file?: unknown; serial?: unknown; syncError?: unknown };
     if (typeof file === 'string' && typeof serial === 'string') {
       sfxKnowsNotes.setValue(true).catch(console.error);
-      return { ok: true, file, serial, ...(typeof syncError === 'string' ? { syncError } : {}) };
+      return { ok: true, file, serial, ...(typeof syncError === 'string' ? { syncError } : {}), ...(syncing ? { syncing: sentAt } : {}) };
     }
     return { ok: false, error: 'Malformed host response (missing file/serial)' };
   }
@@ -712,11 +714,8 @@ async function handleGetScreenshot(
 }
 
 // ---------------------------------------------------------------------------
-// git-sync status probe — SFX_GET_GIT_STATUS (popup-only, best-effort)
+// git-sync status probe — SFX_GET_GIT_STATUS (best-effort)
 // ---------------------------------------------------------------------------
-
-/** Mirrored verbatim in entrypoints/popup/main.ts. */
-const SFX_GET_GIT_STATUS = 'SFX_GET_GIT_STATUS' as const;
 
 interface MsgGetGitStatus {
   type: typeof SFX_GET_GIT_STATUS;
@@ -736,7 +735,7 @@ type GitStatusResponse =
 
 /**
  * Ask the host that writes this tab's notes about the folder they go to: is it a
- * git repo, and how did its last sync go. Popup-only and best-effort: on any
+ * git repo, and how did its last sync go. For the popup, and for the page after a Send. On any
  * failure (including a host too old to know the route) the popup shows no hint.
  */
 async function handleGetGitStatus(tabId: number): Promise<GitStatusResponse> {
@@ -1459,9 +1458,9 @@ chrome.runtime.onMessage.addListener(
         return true;
 
       case SFX_GET_GIT_STATUS: {
-        // Popup-only best-effort probe (see handleGetGitStatus doc comment).
+        // Best-effort probe (see handleGetGitStatus). A page can only ask about its own tab.
         const gsMsg = msg as MsgGetGitStatus;
-        handleGetGitStatus(gsMsg.tabId)
+        handleGetGitStatus(sender.tab?.id ?? gsMsg.tabId)
           .then(sendResponse)
           .catch((err: unknown) =>
             sendResponse({ ok: false, error: String(err) })
@@ -1595,16 +1594,18 @@ async function reviveReviewTabs(): Promise<void> {
  * For the popup: the newest version a host has heard of, and the newest host itself,
  * each only if it is newer than this extension.
  */
-async function handleGetUpdate(): Promise<{ ok: true; newer: string | null; newerHost: string | null }> {
+async function handleGetUpdate(): Promise<{ ok: true; newer: string | null; newerHost: string | null; installed?: boolean }> {
   updateMonitor.check().catch(console.error);
   const version = chrome.runtime.getManifest().version;
   const hosts = Object.values(await sfxRegistry.getValue());
   const newest = (versions: (string | undefined)[]) =>
     versions.reduce<string | null>((best, v) => (v && isNewer(v, best ?? version) ? v : best), null);
+  const newer = newest(hosts.map((host) => host.latestVersion));
   return {
     ok: true,
-    newer: newest(hosts.map((host) => host.latestVersion)),
+    newer,
     newerHost: newest(hosts.map((host) => host.version)),
+    installed: hosts.find((host) => host.latestVersion === newer)?.installed,
   };
 }
 

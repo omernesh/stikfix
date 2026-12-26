@@ -51,7 +51,7 @@ export async function probePort(port: number): Promise<HostEntry> {
       notesDir: string;
       root?: string;
       origins?: string[];
-      update?: { latestVersion?: string | null };
+      update?: { latestVersion?: string | null; installed?: boolean };
     };
 
     if (data.app !== 'stikfix') {
@@ -67,6 +67,7 @@ export async function probePort(port: number): Promise<HostEntry> {
       ...(typeof data.root === 'string' ? { root: data.root } : {}),
       ...(typeof data.version === 'string' ? { version: data.version } : {}),
       ...(data.update?.latestVersion ? { latestVersion: data.update.latestVersion } : {}),
+      ...(typeof data.update?.installed === 'boolean' ? { installed: data.update.installed } : {}),
     };
   } finally {
     clearTimeout(timer);

@@ -3,6 +3,29 @@ import { sfxKnowsNotes } from '../../lib/storage.js';
 
 let _hint: HTMLElement | null = null;
 let _unwatch: (() => void) | null = null;
+let _noFolder = false;
+
+const START = 'Click + to write a note, or 🎯 to pick an element.';
+/** Notes from another computer or browser are there, but stikfix can't know in which folder. */
+const NOTES_ELSEWHERE = 'Already have notes for this site? Click "Choose folder", pick the folder they are in, and they appear here.';
+
+/** Said by the toolbar: this site has no folder yet. True when that is news. */
+export function setNoFolder(noFolder: boolean): boolean {
+  if (_noFolder === noFolder) return false;
+  _noFolder = noFolder;
+  const text = _hint?.querySelector('span');
+  if (text) text.textContent = hintText();
+  return true;
+}
+
+function hintText(): string {
+  return _noFolder ? `${START} ${NOTES_ELSEWHERE}` : START;
+}
+
+/** What the notes list says when it is empty. */
+export function noNotesText(): string {
+  return _noFolder ? `No folder yet. ${NOTES_ELSEWHERE}` : 'No notes yet.';
+}
 
 /** Shown until the first note is saved in this browser, or until it is closed. */
 export async function mountHint(container: HTMLElement): Promise<void> {
@@ -17,7 +40,7 @@ export async function mountHint(container: HTMLElement): Promise<void> {
   hint.className = 'sfx-first-hint';
   hint.setAttribute('role', 'note');
   const text = document.createElement('span');
-  text.textContent = 'Click + to write a note, or 🎯 to pick an element.';
+  text.textContent = hintText();
   const close = document.createElement('button');
   close.textContent = '×';
   close.title = 'Close';

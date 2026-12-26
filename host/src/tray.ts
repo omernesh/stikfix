@@ -23,6 +23,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
+import { powershellEnv } from './powershell-env.js';
 
 export interface TrayOptions {
   port: number;
@@ -138,10 +139,18 @@ $miUpdate.Add_Click({
     [void][System.Windows.Forms.MessageBox]::Show($text, 'Update Stikfix')
     return
   }
+  # A box, not a balloon: with "Do not disturb" on, nobody sees a balloon.
+  $problem = {
+    param($what)
+    $text = $what + [Environment]::NewLine + [Environment]::NewLine +
+      'Stikfix was not updated and goes on working. Try again later, or download the new version here:' +
+      [Environment]::NewLine + 'https://github.com/omernesh/stikfix/releases/latest'
+    [void][System.Windows.Forms.MessageBox]::Show($text, 'Update Stikfix')
+  }
   $url = $script:PendingUrl
   $sha = $script:PendingSha
   if ([string]::IsNullOrEmpty($url) -or [string]::IsNullOrEmpty($sha)) {
-    try { $notify.ShowBalloonTip(5000, 'Stikfix', 'Update details unavailable', [System.Windows.Forms.ToolTipIcon]::Warning) } catch { }
+    & $problem 'Stikfix does not know where to download the update.'
     return
   }
   try { $notify.ShowBalloonTip(5000, 'Stikfix', 'Downloading Stikfix update...', [System.Windows.Forms.ToolTipIcon]::Info) } catch { }
@@ -151,7 +160,7 @@ $miUpdate.Add_Click({
     $wc.DownloadFile($url, $tmp)
     $wc.Dispose()
   } catch {
-    try { $notify.ShowBalloonTip(5000, 'Stikfix', 'Download failed', [System.Windows.Forms.ToolTipIcon]::Error) } catch { }
+    & $problem 'The update could not be downloaded. Check your internet connection.'
     return
   }
   # Security gate: verify SHA-256 before executing the installer.
@@ -159,14 +168,14 @@ $miUpdate.Add_Click({
   try { $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $tmp).Hash } catch { }
   if ([string]::IsNullOrEmpty($actual) -or ($actual -ine $sha)) {
     try { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue } catch { }
-    try { $notify.ShowBalloonTip(5000, 'Stikfix', 'Update verification failed - not installing.', [System.Windows.Forms.ToolTipIcon]::Error) } catch { }
+    & $problem 'The downloaded file is not the one that was published, so it was deleted.'
     return
   }
   try {
     $notify.ShowBalloonTip(5000, 'Stikfix', "Installing update - you'll see a permission prompt.", [System.Windows.Forms.ToolTipIcon]::Info)
     Start-Process -FilePath $tmp -ArgumentList '/SILENT','/SUPPRESSMSGBOXES','/NORESTART'
   } catch {
-    try { $notify.ShowBalloonTip(5000, 'Stikfix', 'Could not launch the update installer.', [System.Windows.Forms.ToolTipIcon]::Error) } catch { }
+    & $problem 'The installer was not started. Windows asks for permission first; without it, nothing is installed.'
   }
 })
 
@@ -359,6 +368,7 @@ export function startTray(opts: TrayOptions): ChildProcess | null {
         // Not detached: we want it to be a child the host can kill on exit.
         windowsHide: true,
         stdio: 'ignore',
+        env: powershellEnv(),
       },
     );
 
