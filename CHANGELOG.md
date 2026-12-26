@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Problems with "Update Stikfix" in the tray menu are now shown in a window** that says what to do. Until now they were only Windows notifications, which nobody sees while "Do not disturb" is on.
+- The dot in the toolbar on the page was always green. It is now red while the host can't be reached, for example after stikfix was stopped or removed, and grey while the site has no folder. Point at the red dot to see why.
+
+### Changed
+
+- When a new version is out, the popup now says how to install it, and the link opens the download.
+- On a site without a folder, such as on a second computer, the page now says that notes you already have appear once you choose their folder.
+- For a project without a git repository, the popup now says what to do before notes can be synced.
+- The Windows installer says beforehand that on most home PCs you load the extension yourself and can remove it like any other. The uninstaller says to restart the browser.
+
 ## [1.12.0] - 2026-12-26
 
 ### Updating

@@ -30,6 +30,8 @@ export interface HostEntry {
   version?: string;
   /** Newest published stikfix version the host knows of. */
   latestVersion?: string;
+  /** Set up by the Windows installer. Absent when the host is too old to say. */
+  installed?: boolean;
   /**
    * Display-only label. Set when a folder-mapped origin is served by another
    * project's host, so the UI names the folder rather than that host.

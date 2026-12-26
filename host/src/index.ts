@@ -104,7 +104,7 @@ export async function startHttpHost(argv: string[] = process.argv.slice(2), inst
   // Port discovery — bind-or-fail loop on 127.0.0.1 (Pattern 1 / D-08)
   // -------------------------------------------------------------------------
 
-  const server = createHostServer({ ...cfg, token: finalToken });
+  const server = createHostServer({ ...cfg, token: finalToken, installed });
   const boundPort = await bindServer(server, cfg.port);
 
   // Safety assertion: binding must be 127.0.0.1 (T-02-bind)

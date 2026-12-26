@@ -14,6 +14,7 @@ import { SFX_LIST_ANNOTATIONS, SFX_DELETE_ANNOTATION } from '../../lib/types.js'
 import { isTestNote, TEST_NOTE_TEXT } from '../../lib/test-notes.js';
 import { noteName } from '../../lib/note-name.js';
 import { focusNext } from './focus.js';
+import { noNotesText } from './hint.js';
 import { openPinCard, scrollToPinBySerial } from './pin.js';
 
 // PinDescriptor shape returned by the SW relay
@@ -541,7 +542,7 @@ function renderList(): void {
       ? 'All notes archived — see the Read filter.'
       : pins.length === 0
         ? _pins.length === 0
-          ? 'No notes yet.'
+          ? noNotesText()
           : 'No other notes.'
         : 'No matches.';
     _listEl.appendChild(empty);
