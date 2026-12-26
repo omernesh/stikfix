@@ -319,6 +319,17 @@ describe('git-sync between two computers', () => {
     assert.equal((await checkGitSyncStatus(desktop))?.ok, true, 'done as told, so the message goes away');
   });
 
+  test('notes that were pushed by hand do not pass for the sync of the next note', async () => {
+    git(desktop, 'checkout', '-q', '-b', 'by-hand');
+    await capture(desktop, N1);
+    const failed = await checkGitSyncStatus(desktop);
+    assert.equal(failed?.ok, false);
+    git(desktop, 'push', '-qu', 'origin', 'by-hand');
+    // The page asks like this while the next note is still on its way.
+    await new Promise((done) => setTimeout(done, 20));
+    assert.deepEqual(await checkGitSyncStatus(desktop), { ok: true, at: failed?.at });
+  });
+
   test('the command it names works, also when the remote is called something else', async () => {
     git(desktop, 'checkout', '-q', '-b', 'team/one');
     git(desktop, 'remote', 'rename', 'origin', 'company');

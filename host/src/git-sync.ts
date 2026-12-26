@@ -152,7 +152,9 @@ export function getLastGitSyncStatus(root: string | null = lastRoot): GitSyncSta
 export async function checkGitSyncStatus(root: string, notesDir?: string): Promise<GitSyncStatus | null> {
   const where = unpushedIn.get(root);
   if (where && !(await where.repo.hasUnpushedNotes(where.branch)) && unpushedIn.get(root) === where) {
-    record(root, { ok: true });
+    // Keeps its time: this is about the notes from then. The next note may be on its way right now.
+    statusByRoot.set(root, { ok: true, at: statusByRoot.get(root)?.at ?? 0 });
+    unpushedIn.delete(root);
   }
   const last = getLastGitSyncStatus(root);
   if (last || !notesDir || !existsSync(notesDir) || !(await isGitRepo(root))) return last;
