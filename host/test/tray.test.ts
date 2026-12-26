@@ -31,6 +31,7 @@ describe('the update item in the tray menu', { skip: process.platform !== 'win32
       );
       return execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script], {
         encoding: 'utf8',
+        env: powershellEnv(), // as the tray is started
       });
     } finally {
       rmSync(dir, { recursive: true, force: true });
