@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A second browser or browser profile on the same computer no longer asks for every folder again. The folder of each site, "Sync notes to git" and "Fetch teammates' notes" are now shared, so **switching sync on in one browser also applies to notes sent from the others**. A browser that already has its own folder for a site keeps it. Update both the host and the extension.
+
 ## [1.12.1] - 2026-12-26
 
 ### Updating

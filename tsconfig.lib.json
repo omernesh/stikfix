@@ -14,6 +14,7 @@
     "lib/types.ts",
     "lib/path-utils.ts",
     "lib/git-sync-prefs.ts",
+    "lib/shared-settings.ts",
     "lib/host-match.ts",
     "lib/relay.ts",
     "lib/update-monitor.ts",
@@ -35,6 +36,7 @@
     "entrypoints/review.content/card-state.ts"
   ],
   "exclude": [
-    "lib/storage.ts"
+    "lib/storage.ts",
+    "lib/shared-settings-io.ts"
   ]
 }

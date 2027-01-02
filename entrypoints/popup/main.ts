@@ -19,8 +19,9 @@
 import { SFX_MSG, SFX_GET_GIT_STATUS, SFX_LIST_RECENT, SFX_START_HOST, isLaunchable } from '../../lib/types.js';
 import type { HostEntry, MsgPairNative, MsgListRecent, MsgStartHost, RecentProject, MsgListRecentResponse } from '../../lib/types.js';
 import { sfxOriginMap, sfxPrefs, loadGitSync } from '../../lib/storage.js';
+import { changeSwitch } from '../../lib/shared-settings-io.js';
 import { explainFetchError, explainSyncError } from '../../lib/git-error.js';
-import { gitSyncEnabled, withGitSync } from '../../lib/git-sync-prefs.js';
+import { gitSyncEnabled } from '../../lib/git-sync-prefs.js';
 import { hostRoot, samePath } from '../../lib/host-match.js';
 import { connectHelp, startFailedHelp, type ConnectHelp, type ConnectState } from '../../lib/connect-help.js';
 import { updateHelp } from '../../lib/update-help.js';
@@ -586,19 +587,10 @@ async function setActiveProject(project: ActiveProject | null): Promise<void> {
   void probeGitStatus(project);
 }
 
-// Persist on change — read-modify-write so other prefs are preserved (never clobbered).
+// Saved here and for the other browsers (lib/shared-settings.ts).
 gitsyncCheckbox.addEventListener('change', () => {
-  void (async () => {
-    const folder = activeProject?.folder;
-    if (!folder) return;
-    try {
-      const gitSync = withGitSync(await loadGitSync(), folder, gitsyncCheckbox.checked);
-      const prefs = { ...(await sfxPrefs.getValue()), gitSync };
-      await sfxPrefs.setValue(prefs);
-    } catch {
-      // Non-fatal — the next open re-reads current state
-    }
-  })();
+  const folder = activeProject?.folder;
+  if (folder) void changeSwitch('gitSync', folder, gitsyncCheckbox.checked);
 });
 
 fetchCheckbox.addEventListener('change', () => {
@@ -606,13 +598,8 @@ fetchCheckbox.addEventListener('change', () => {
   const folder = project?.folder;
   if (!folder) return;
   void (async () => {
-    try {
-      const prefs = await sfxPrefs.getValue();
-      await sfxPrefs.setValue({ ...prefs, fetchNotes: withGitSync(prefs.fetchNotes, folder, fetchCheckbox.checked) });
-      await probeGitStatus(project); // says so if the host is too old
-    } catch {
-      // Non-fatal — the next open re-reads current state
-    }
+    await changeSwitch('fetchNotes', folder, fetchCheckbox.checked);
+    await probeGitStatus(project); // says so if the host is too old
   })();
 });
 

@@ -46,6 +46,7 @@ import {
   loadStorageState,
   loadGitSync,
 } from '../lib/storage.js';
+import { pullSharedSettings } from '../lib/shared-settings-io.js';
 import { gitSyncEnabled } from '../lib/git-sync-prefs.js';
 import { discoverHosts, probePort } from '../lib/discovery.js';
 import { resolveRoute, reconcileRegistry, withRegistryNames } from '../lib/routing.js';
@@ -225,6 +226,7 @@ async function handleEnterReview(
 ): Promise<EnterReviewResponse> {
   // Discover + reconcile first (EXT-04/EXT-10)
   await refreshHosts();
+  await pullSharedSettings();
 
   // Re-read state after reconcile
   const state = await loadStorageState();
@@ -313,6 +315,7 @@ async function handleGetRoute(
   tabId: number,
   _originFromMsg: string  // IN-02: kept for API compat; tab.url is always used
 ): Promise<RouteResponse> {
+  await pullSharedSettings();
   // Re-read storage at handler top (Pitfall 1)
   const state = await loadStorageState();
 
@@ -464,7 +467,9 @@ async function handleSendAnnotation(
   tabId: number,
   payload: AnnotationPayload
 ): Promise<AnnotationResponse> {
-  // 1. Re-read storage (MV3 SW may have been recycled — Pitfall 1)
+  // 1. Re-read storage (MV3 SW may have been recycled — Pitfall 1). First, so that a
+  //    switch turned off in another browser is off for this note too.
+  await pullSharedSettings();
   const state = await loadStorageState();
 
   // 2. Derive origin from the tab URL (anti-spoof — T-03-01)
@@ -606,6 +611,7 @@ async function relayForTab(
   path: string | ((tabUrl: string, folder: string | undefined) => string),
   init: RequestInit,
 ): Promise<{ ok: true; resp: Response } | RelayFailure> {
+  await pullSharedSettings();
   const state = await loadStorageState();
   const tab = await chrome.tabs.get(tabId);
   if (!tab.url) {
@@ -639,6 +645,7 @@ async function handleListAnnotations(
   scope?: 'all',
   includeDone?: boolean
 ): Promise<{ ok: true; pins: PinDescriptor[]; unreadable?: number } | { ok: false; error: string }> {
+  await pullSharedSettings();
   const { fetchNotes } = await sfxPrefs.getValue();
   const relayed = await relayForTab(
     tabId,

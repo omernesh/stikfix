@@ -185,6 +185,9 @@ desktop, and your agent sees it there.
   popup. The switch belongs to the project folder shown there and covers no
   other folder. Launching a host with the `--git-sync` flag turns it on for that
   host's own project.
+- **More than one browser** (or browser profile) on a computer shares each
+  site's folder and both folder switches: switching sync on in one applies to
+  the others too.
 - **Requirements:** the project must be a git repository with a configured
   remote you can push to. stikfix uses your machine's existing git auth
   (SSH key / credential manager) — it never stores or handles a token itself.
