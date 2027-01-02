@@ -23,6 +23,7 @@ import { sendNativeMessage, readNativeMessages } from './native-msg.js';
 import { NoFolderDialogError, pickFolder } from './folder-picker.js';
 import { validateChosenFolder } from './validate-folder.js';
 import { knownPorts, readState } from './state-files.js';
+import { rememberFolder, sharedSettingsPath, syncSettings, type SettingsRequest } from './shared-settings.js';
 
 // Re-export so existing importers (native-host.test.ts) keep working unchanged
 // after the validation logic moved to validate-folder.ts (single source of truth).
@@ -248,6 +249,7 @@ export async function handlePickFolder(
   pickFn: (title: string) => Promise<string | null> = pickFolder,
   plat: NodeJS.Platform = process.platform,
   out?: { write(b: Buffer): boolean },
+  settingsPath: string = sharedSettingsPath(),
 ): Promise<void> {
   let chosen: string | null;
   try {
@@ -263,6 +265,10 @@ export async function handlePickFolder(
     chosen = null;
   }
   const folder = validateChosenFolder(chosen, plat);
+  if (folder !== null && origin !== undefined) {
+    // Only for the other browsers: this one gets the folder either way.
+    await rememberFolder(origin, folder, settingsPath).catch(() => undefined);
+  }
   if (out) {
     sendNativeMessage({ type: 'FOLDER_PICKED', origin, folder }, out);
   } else {
@@ -363,6 +369,20 @@ export function main(): void {
       handlePickFolder(m.origin).then(
         () => process.exit(0),
         () => process.exit(0),
+      );
+      return;
+    }
+
+    if (m.type === 'SYNC_SETTINGS') {
+      syncSettings(msg as SettingsRequest).then(
+        (settings) => {
+          sendNativeMessage({ type: 'SETTINGS', ...settings });
+          process.exit(0);
+        },
+        (err: unknown) => {
+          sendNativeMessage({ type: 'ERROR', error: 'Settings not shared: ' + String((err as Error).message) });
+          process.exit(1);
+        },
       );
       return;
     }

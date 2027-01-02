@@ -17,6 +17,7 @@ import {
 } from '../src/native-msg.js';
 import { NoFolderDialogError, pickFolder } from '../src/folder-picker.js';
 import { validateChosenFolder, handlePickFolder, handleStartHost } from '../src/native-host.js';
+import { syncSettings } from '../src/shared-settings.js';
 
 // ---------------------------------------------------------------------------
 // encodeNativeMessage
@@ -423,5 +424,20 @@ describe('handleStartHost — spawns detached host once + emits HOST_STARTING', 
     assert.strictEqual(fake.calls.length, 0, 'no spawn on invalid root');
     const frame = cap.read();
     assert.strictEqual(frame?.type, 'ERROR');
+  });
+});
+
+describe('PICK_FOLDER and the other browsers', () => {
+  test('the picked folder is shared; a cancelled pick is not', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sfx-pick-'));
+    const file = join(dir, 'shared-settings.json');
+    try {
+      await handlePickFolder('https://a.example', async () => dir, process.platform, captureFrame().out, file);
+      await handlePickFolder('https://b.example', async () => null, process.platform, captureFrame().out, file);
+      const { origins } = await syncSettings({}, file);
+      assert.deepStrictEqual(origins, { 'https://a.example': dir });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
